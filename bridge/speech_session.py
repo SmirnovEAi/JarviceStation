@@ -7,7 +7,8 @@ from pathlib import Path
 import threading
 import time
 
-from commands import after_wake, words
+from commands import words
+from schemas.command import parse, Command
 
 RATE = 16000
 SESSION_SECONDS = 12
@@ -126,7 +127,9 @@ def microphone_command(session, pcm, settings, final, is_immediate):
     text = " ".join(item["text"] for item in results if item.get("text"))
     if not text:
         return None, "Слушаю." if not final else "Речь не распознана."
-    tail = after_wake(text, name)
+    parsed = parse(text, name)
+    tail = parsed.tail if parsed else None
+    wake = parsed.wake if parsed else name
     now = time.monotonic()
     with LOCK:
         for key in list(WAKE):
@@ -143,21 +146,22 @@ def microphone_command(session, pcm, settings, final, is_immediate):
         with LOCK:
             if len(WAKE) >= 24 and session not in WAKE:
                 return None, "Слишком много открытых голосовых сеансов."
-            WAKE[session] = (time.monotonic() + SESSION_SECONDS, signature, name)
+            WAKE[session] = (time.monotonic() + SESSION_SECONDS, signature, name, parsed.route)
         return None, "Слушаю вашу команду."
     command = tail if tail is not None else text
-    if not final and not is_immediate(command):
+    route = parsed.route if parsed else (anchor[3] if anchor else "general")
+    if not final and (route != "general" or not is_immediate(command)):
         return None, "Слушаю."
     # In a room explicitly set up for one speaker, the wake word and command can
     # share an utterance. This never grants a speaker lock across separate turns.
     if (tail and settings.get("speaker_mode") == "one_speaker"
-            and one_utterance(results, len(words(name)))):
+            and one_utterance(results, len(words(wake)))):
         with LOCK:
             WAKE.pop(session, None)
-        return command, ""
+        return Command(route, command, wake), ""
     if tail is not None:
         timed_words = [word for item in results for word in item.get("result", [])]
-        index = len(words(name)) - 1
+        index = len(words(wake)) - 1
         if index + 1 >= len(timed_words):
             return None, "Не удалось отделить имя ассистента от команды."
         end = timed_words[index]["end"]
@@ -183,4 +187,4 @@ def microphone_command(session, pcm, settings, final, is_immediate):
         if tail is None and (WAKE.get(session) is not anchor or anchor[0] <= time.monotonic()):
             return None, f"Скажите «{name}» снова."
         WAKE.pop(session, None)
-    return command, ""
+    return Command(route, command, wake), ""

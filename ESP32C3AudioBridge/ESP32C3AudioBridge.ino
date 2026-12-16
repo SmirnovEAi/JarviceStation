@@ -6,8 +6,6 @@
 
 #if __has_include("secrets.h")
 #include "secrets.h"
-#elif defined(JARVICE_TEST_BUILD)
-#include "secrets.example.h"
 #else
 #error "Create secrets.h from secrets.example.h before flashing"
 #endif
@@ -15,6 +13,7 @@
 #include "ui.h"
 
 WebServer site(80);
+bool ready = false;
 
 #include "storage.h"
 
@@ -85,7 +84,10 @@ void setup() {
   WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   storageReady = LittleFS.begin(false);
-  xTaskCreate(storageTask, "usb-config", 6144, nullptr, 1, nullptr);
+  if (xTaskCreate(storageTask, "usb-config", 6144, nullptr, 1, nullptr) != pdPASS) {
+    Serial.println("USB storage task failed");
+    return;
+  }
   startClock();
   static const char* headers[] = {"X-SmartBoard"};
   site.collectHeaders(headers, 1);
@@ -111,9 +113,11 @@ void setup() {
     if (authenticate()) sendJson(200, R"({"voice":false,"speaker":true})");
   });
   site.begin();
+  ready = true;
 }
 
 void loop() {
+  if (!ready) { delay(1000); return; }
   maintainVpn();
   static bool wasConnected = false;
   const bool connected = WiFi.status() == WL_CONNECTED;

@@ -4,7 +4,7 @@ const byId = id => document.getElementById(id);
 const catalog = {
   house: {name:"Дом", description:"Музыка, телевизор, свет и климат", children:{
     music:{name:"Музыка", description:"Яндекс Музыка и аудиовыход", methods:[
-      ["Поиск трека","Яндекс Музыка · search"],["Воспроизведение","Яндекс Музыка · tracks_download_info"],
+      ["Джарвис, Spotify","название трека"],["Джарвис, YouTube Music","название трека"],["Поиск трека","Яндекс Музыка · search"],["Воспроизведение","Яндекс Музыка · tracks_download_info"],
       ["Следующий трек","Локальная очередь результатов"],["Стоп и тест звука","POST /stop · POST /tone"],
       ["Статус","GET /playback"]]},
     tv:{name:"Телевизор", description:"Питание, вход и громкость", home:true},
@@ -12,8 +12,10 @@ const catalog = {
     climate:{name:"Климат", description:"Температура, режим и питание", home:true},
     routines:{name:"Устройства", description:"Состояние и управление через Дом с Алисой", home:true}
   }},
-  agents:{name:"Агенты", description:"Запросы к ChatGPT и Claude", children:{
-    openai:{name:"ChatGPT API", description:"Вопросы и работа с текстом", methods:[["Запрос к модели","POST /v1/responses"]]},
+  agents:{name:"Агенты", description:"ChatGPT, Codex и Claude", children:{
+    code:{name:"Codex и ПК", description:"Задания и состояние компьютера", methods:[
+      ["ДжарвисCode","проверь изменения проекта"],["Джарвис","статус ПК · результат кода · включи ПК · заблокируй ПК"]]},
+    openai:{name:"ChatGPT API", description:"Вопросы и работа с текстом", methods:[["ДжарвисGPT","объясни, как работает ESP32"]]},
     claude:{name:"Claude API", description:"Вопросы, тексты и анализ", methods:[["Запрос к модели","POST /v1/messages"]]}
   }},
   service:{name:"Мост", description:"Диагностика, локальные файлы и HTTP API", children:{
@@ -25,7 +27,7 @@ const homeMethods = [["Список устройств","GET /v1.0/user/info"],[
   ["Управление","POST /v1.0/devices/actions"]];
 const actionTypes = {
   music:"Яндекс Музыка · поиск", music_next:"Музыка · следующий трек", stop:"Музыка · остановить",
-  http:"HTTP API / Дом с Алисой", openai:"ChatGPT API", claude:"Claude API", file:"Локальный аудиофайл", demo:"Проверка связи"
+  http:"HTTP API / Дом с Алисой", claude:"Claude API", file:"Локальный аудиофайл", demo:"Проверка связи"
 };
 let profile = {}, config, area, subsection;
 const page = byId("page");
@@ -54,7 +56,7 @@ function output(result) {
   link.hidden = true;
   if (result.link) {
     const url = new URL(result.link);
-    if (url.origin === "https://music.yandex.ru") {
+    if (["https://music.yandex.ru","https://open.spotify.com","https://music.youtube.com"].includes(url.origin)) {
       link.href = url.href;
       link.hidden = false;
     }
@@ -116,7 +118,8 @@ function render() {
                    button("Статус звука", () => show("/playback")),
                    button("Остановить", () => show("/stop", {})));
   }
-  if (config) {
+  if (subsection === "tv") surface.append(element("p","Джарвис, Яндекс ТВ громче · Джарвис, Сбер ТВ тише. Также доступны включи, выключи, без звука и верни звук."));
+  if (config && !["code", "openai"].includes(subsection)) {
     const actions = config.actions.filter(action => (action.section || inferSection(action)) === subsection);
     surface.append(element("h3", "Голосовые и текстовые команды"));
     for (const action of actions) {
@@ -226,7 +229,26 @@ function settingsPage() {
   const form = element("form");
   form.className = "surface";
   form.append(element("h2","Настройки"), element("p","Доступ: admin — команды и настройки, operator — команды."));
-  if (config.storage === "esp8266") form.append(element("p", "Хранилище: флеш-память ESP8266 по USB."));
+  if (config.storage === "usb") form.append(element("p", "Настройки сохраняются на плате по USB."));
+  const auth = element("fieldset");
+  auth.append(element("legend", "ChatGPT"), element("p", config.chatgpt.connected ?
+    "Аккаунт подключён. Команда «ДжарвисGPT» использует ваш план." : config.chatgpt.enabled ? "Войдите, чтобы отправлять вопросы со станции." : "Аккаунт не подключён. Можно использовать отдельный API-ключ и модель."));
+  const local = location.hostname === "127.0.0.1" && location.protocol === "http:";
+  if (config.chatgpt.enabled && local) {
+    auth.append(button("Continue with ChatGPT", async () => {
+      try { location.assign((await request("/auth/start", {})).url); }
+      catch (error) { output({message:error.message}); }
+    }));
+    if (config.chatgpt.connected) auth.append(button("Выйти из ChatGPT", async () => {
+      try { output(await request("/auth/disconnect", {})); config = await request("/config"); settingsPage(); }
+      catch (error) { output({message:error.message}); }
+    }));
+  } else {
+    auth.append(element("small", config.chatgpt.enabled ?
+      "Для входа откройте панель на 127.0.0.1 по HTTP в браузере компьютера с мостом." :
+      "Для входа через ChatGPT запустите мост с USB-хранилищем C3 и режимом ChatGPT."));
+  }
+  form.append(auth);
   const assistant = field(form,"Имя ассистента","assistant_name",config.assistant_name);
   const speaker = field(form,"Проверка говорящего","speaker_mode",config.speaker_mode,
     [["verified","Проверять смену голоса"],["one_speaker","Один говорящий"]]);
@@ -388,9 +410,9 @@ function receive(state, samples) {
   }
   state.pieces.push(samples);
   state.silence = audible ? 0 : state.silence + 1;
-  if ((state.silence >= 8 && state.mode !== "hold") || state.pieces.length >= 96) {
+  if ((state.silence >= 8 && state.mode !== "hold") || state.pieces.length >= 590) {
     submitAudio(state, true);
-  } else if (state.pieces.length >= state.sentAt + 10 && !state.inFlight) {
+  } else if (state.pieces.length < 100 && state.pieces.length >= state.sentAt + 10 && !state.inFlight) {
     state.sentAt = state.pieces.length;
     submitAudio(state, false);
   }
@@ -443,6 +465,13 @@ window.addEventListener("keydown", event => {
 });
 window.addEventListener("smartboard-mic-shortcut", toggleCapture);
 window.addEventListener("pagehide", () => stopCapture(false));
+document.querySelectorAll("[data-prefix]").forEach(button => {
+  button.onclick = () => {
+    const input = byId("command");
+    input.value = button.dataset.prefix + input.value.replace(/^Джарвис(?:GPT|Code)?(?:,\s*|\s+|$)/i, "");
+    input.focus();
+  };
+});
 byId("run").onsubmit = event => { event.preventDefault(); show("/run",{text:byId("command").value}); };
 byId("home").onclick = () => openArea();
 byId("settings").onclick = async () => {

@@ -6,8 +6,6 @@
 #include <WireGuard-ESP32.h>
 #if __has_include("vpn.h")
 #include "vpn.h"
-#elif defined(JARVICE_TEST_BUILD)
-#include "vpn.example.h"
 #else
 #error "Create vpn.h"
 #endif
@@ -35,6 +33,10 @@ inline void maintainVpn() {
 
 // Only allow the configured literal VPN address. Never fall back to a public bridge.
 inline bool vpnReady() {
+  IPAddress destination;
+  if (!destination.fromString(WG_BRIDGE_IP) ||
+      (uint32_t(destination) & uint32_t(WiFi.subnetMask())) ==
+      (uint32_t(WiFi.localIP()) & uint32_t(WiFi.subnetMask()))) return false;
   return vpn.is_initialized() &&
          String(BRIDGE_URL).startsWith(String("http://") + WG_BRIDGE_IP + ":");
 }

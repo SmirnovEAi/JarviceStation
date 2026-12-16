@@ -87,6 +87,11 @@ function output(value) {
 function addAction(action = {}) {
   const box = id("actionTemplate").content.firstElementChild.cloneNode(true);
   const field = name => box.querySelector('[name="'+name+'"]');
+  if (action.kind && !Array.from(field("kind").options).some(o => o.value === action.kind)) {
+    field("kind").add(new Option(action.kind, action.kind));
+    box.dataset.saved = JSON.stringify(action);
+    box.disabled = true;
+  }
   for (const name of ["name","kind","query","method","url","file"]) if (action[name]) field(name).value = action[name];
   field("play").checked = action.play !== false;
   field("phrases").value = (action.phrases || []).join("\n");
@@ -101,6 +106,7 @@ function fields() {
   if (!configLoaded) throw Error("Сначала дождитесь загрузки настроек.");
   if (!id("threshold").reportValidity() || id("threshold").value === "") throw Error("Укажите порог.");
   const actions = [...id("actions").children].map(box => {
+    if (box.dataset.saved) return JSON.parse(box.dataset.saved);
     const value = key => box.querySelector('[name="'+key+'"]').value.trim();
     const data = {name:value("name"),kind:value("kind"),phrases:value("phrases").split("\n").map(x=>x.trim()).filter(Boolean)};
     if (data.kind === "music") {
@@ -158,6 +164,11 @@ id("exchange").onclick = async () => {
   } catch (err) { output({message:err.message}); }
 };
 request("/config").then(data => {
+  if (data.storage === "usb") {
+    id("actions").closest("section").hidden = true;
+    id("credentials").closest("details").hidden = true;
+    return;
+  }
   id("threshold").value = data.threshold;
   id("client_id").value = data.client_id;
   data.actions.forEach(addAction);

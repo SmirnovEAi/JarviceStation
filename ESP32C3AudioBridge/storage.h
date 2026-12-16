@@ -49,6 +49,10 @@ void handleSerialLine(const String& line) {
   if (auth) operation.remove(0, 4);
   const char* target = auth ? "/chatgpt.cfg" : CONFIG_PATH;
   const char* staged = auth ? "/chatgpt.new" : STAGED_PATH;
+  if (!auth && operation == "WAKE") {
+    Serial.println(wakePc() ? F("CFG OK") : F("CFG ERROR WOL"));
+    return;
+  }
   if (operation == "INFO") {
     Serial.print(F("CFG IP "));
     Serial.println(WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : String("offline"));

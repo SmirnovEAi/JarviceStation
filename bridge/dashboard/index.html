@@ -23,14 +23,19 @@ button.card:hover{border-color:var(--accent)}.card strong{display:block;font-siz
 <body><main>
 <header><h1 id="title">Ассистент</h1><nav class="row"><button id="home" class="alt">Сферы</button><button id="settings" class="alt" hidden>Настройки</button></nav></header>
 <section class="surface" aria-label="Команда">
-<form id="run" class="row"><input id="command" aria-label="Текст команды" placeholder="Джарвис, включи песню…" maxlength="300" required><button>Выполнить</button></form>
+<form id="run" class="row"><textarea rows="2" id="command" aria-label="Текст команды" placeholder="Джарвис, включи песню…" maxlength="4096" required></textarea><button>Выполнить</button></form>
+<div class="row" style="margin-top:10px">
+<button class="alt" type="button" data-prefix="Джарвис, ">Джарвис · управление</button>
+<button class="alt" type="button" data-prefix="ДжарвисGPT ">ДжарвисGPT · вопрос</button>
+<button class="alt" type="button" data-prefix="ДжарвисCode ">ДжарвисCode · задача</button>
+</div>
 <div class="row">
 <label>Микрофон <select id="voice-mode"><option value="click">По кнопке</option><option value="hold">Пока кнопка зажата</option><option value="always">Ожидать имя</option></select></label>
 <button id="mic" type="button" class="alt" aria-pressed="false">Включить микрофон</button>
 </div>
 <small id="speaker-info" aria-label="Режим проверки говорящего"></small>
 <small id="voice-status" role="status"></small><p id="output" role="status" aria-live="polite"></p>
-<a id="track" hidden target="_blank" rel="noopener noreferrer">Открыть в Яндекс Музыке</a>
+<a id="track" hidden target="_blank" rel="noopener noreferrer">Открыть трек</a>
 </section>
 <nav id="crumb" aria-label="Текущий раздел"></nav>
 <section id="page" aria-label="Сферы и настройки"></section>
