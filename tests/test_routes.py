@@ -22,6 +22,13 @@ def route(text, role="admin", **kwargs):
 
 
 class Routes(unittest.TestCase):
+    @patch("routers.commands.tv.control", return_value={"ok": True})
+    def test_tv_beats_music_prefix(self, tv):
+        route("Джарвис, включи Сбер ТВ")
+        tv.assert_called_once_with(server.DEFAULT, "сбер", "включи")
+        route("Джарвис, яндекс тв тише")
+        tv.assert_called_with(server.DEFAULT, "яндекс", "тише")
+
     def test_exact_prompt(self):
         chat = Mock()
         chat.reply.return_value = {"ok": True}

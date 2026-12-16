@@ -15,6 +15,18 @@ from services import pc
 
 
 class Devices(unittest.TestCase):
+    @patch.dict(os.environ, {"SPOTIFY_REFRESH_TOKEN": "first", "SPOTIFY_CLIENT_ID": "client"})
+    @patch.object(media, "json_call")
+    def test_spotify_refresh_cache(self, call):
+        session = media.SpotifySession()
+        call.return_value = {"access_token": "access", "expires_in": 3600, "refresh_token": "next"}
+        for _ in range(2):
+            self.assertEqual(session.token({}), "access")
+        call.assert_called_once()
+        session.expires = 0
+        session.token({})
+        self.assertIn(b"refresh_token=next", call.call_args.kwargs["data"])
+
     @patch.dict(os.environ, {"YANDEX_TV_ID": "tv1", "SMARTBOARD_YANDEX_HOME_TOKEN": "test"})
     def test_yandex_confirmation(self):
         def response(data):

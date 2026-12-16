@@ -1,6 +1,8 @@
 """Use the public Spotify Web API and music links, never extract audio."""
 
 import re
+import threading
+import time
 from urllib.parse import urlencode
 from urllib.error import HTTPError
 
@@ -32,20 +34,47 @@ def youtube(settings, query):
     return {"ok": True, "message": title, "link": "https://music.youtube.com/watch?v=" + video}
 
 
-def spotify(settings, query, play=False):
-    refresh = setting_value(settings, "SPOTIFY_REFRESH_TOKEN")
-    token = setting_value(settings, "SPOTIFY_ACCESS_TOKEN")
-    if refresh:
+class SpotifySession:
+    """Serialize PKCE refresh; keep replacements in process memory until restart."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.source = None
+        self.expires = 0
+
+    def token(self, settings):
+        refresh = setting_value(settings, "SPOTIFY_REFRESH_TOKEN")
+        if not refresh:
+            return setting_value(settings, "SPOTIFY_ACCESS_TOKEN")
         client = setting_value(settings, "SPOTIFY_CLIENT_ID")
         if not client:
             raise ValueError("Для Spotify PKCE укажите Client ID.")
-        data = urlencode(dict(grant_type="refresh_token", client_id=client, refresh_token=refresh))
-        token = json_call(
-            "https://accounts.spotify.com/api/token",
-            method="POST",
-            data=data.encode(),
-            headers={"Content-Type": "application/x-www-form-urlencoded"},
-        )["access_token"]
+        with self.lock:
+            if self.source != (client, refresh):
+                self.source = (client, refresh)
+                self.refresh = refresh
+                self.expires = 0
+            if time.monotonic() >= self.expires:
+                data = urlencode(
+                    dict(grant_type="refresh_token", client_id=client, refresh_token=self.refresh)
+                )
+                tokens = json_call(
+                    "https://accounts.spotify.com/api/token",
+                    method="POST",
+                    data=data.encode(),
+                    headers={"Content-Type": "application/x-www-form-urlencoded"},
+                )
+                self.access = tokens["access_token"]
+                self.refresh = tokens.get("refresh_token") or self.refresh
+                self.expires = time.monotonic() + int(tokens["expires_in"]) - 60
+            return self.access
+
+
+SPOTIFY = SpotifySession()
+
+
+def spotify(settings, query, play=False):
+    token = SPOTIFY.token(settings)
     if not token:
         raise ValueError("Укажите токен Spotify в настройках.")
     headers = {"Authorization": "Bearer " + token}

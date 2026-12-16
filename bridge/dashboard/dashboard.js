@@ -7,7 +7,7 @@ const catalog = {
       ["Джарвис, Spotify","название трека"],["Джарвис, YouTube Music","название трека"],["Поиск трека","Яндекс Музыка · search"],["Воспроизведение","Яндекс Музыка · tracks_download_info"],
       ["Следующий трек","Локальная очередь результатов"],["Стоп и тест звука","POST /stop · POST /tone"],
       ["Статус","GET /playback"]]},
-    tv:{name:"Телевизор", description:"Питание, вход и громкость", home:true},
+    tv:{name:"Телевизор", description:"Яндекс ТВ и Сбер ТВ · питание и громкость", home:true},
     lights:{name:"Свет", description:"Питание, яркость и цвет", home:true},
     climate:{name:"Климат", description:"Температура, режим и питание", home:true},
     routines:{name:"Устройства", description:"Состояние и управление через Дом с Алисой", home:true}
@@ -304,7 +304,7 @@ function settingsPage() {
   role.onchange = () => { login.value = config.accounts[role.value] || role.value; };
   const password = field(access,"Новый пароль","password");
   password.type = "password"; password.minLength = 12; password.autocomplete = "new-password"; password.required = true;
-  access.append(element("small","Пароль панели на самой ESP8266 задаётся отдельно."),
+  access.append(element("small","Пароль панели на самой плате задаётся отдельно."),
                 element("button","Сохранить учётную запись"));
   access.onsubmit = async event => {
     event.preventDefault();
@@ -391,7 +391,7 @@ function submitAudio(state, final) {
       output(result);
       if (state.mode !== "always" && capture === state) stopCapture(false);
     }
-    status.textContent = result.message || "";
+    status.textContent = result.executed ? "" : result.message || "";
   }).catch(error => { status.textContent = error.message; })
     .finally(() => { state.inFlight = false; });
 }

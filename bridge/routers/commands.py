@@ -17,7 +17,8 @@ PC_COMMANDS = {
 MUSIC = re.compile(
     r"(?:(включи|найди)\s+)?(spotify|спотифай|youtube music|ютуб мьюзик|ютуб музыка)(?:\s+(.+))?", re.I | re.S
 )
-TV = re.compile(r"(яндекс|сбер)\s+(?:тв|телевизор)\s+(.+)")
+TV = re.compile(r"(яндекс|сбер)\s*(?:тв|телевизор|ти ви)\s+(.+)")
+TV_FIRST = re.compile(r"(включи|выключи|громче|тише)\s+(яндекс|сбер)\s*(?:тв|телевизор|ти ви)")
 
 
 def require_pc(role):
@@ -27,6 +28,7 @@ def require_pc(role):
 
 def builtin(text, settings, role, board):
     normalized = " ".join(text.casefold().split()).strip(".,!? ")
+    normalized = re.sub(r"\b(?:пэ ка|компьютер)$", "пк", normalized)
     if normalized in PC_COMMANDS:
         require_pc(role)
         action = PC_COMMANDS[normalized]
@@ -35,6 +37,9 @@ def builtin(text, settings, role, board):
                 raise ValueError("ESP32 не подтвердила отправку Wake-on-LAN по USB.")
             return {"ok": True, "message": "ESP32 отправила пакет пробуждения. Проверьте статус ПК."}
         return remote.wake() if action == "wake" else remote.pc(action)
+    direct = TV_FIRST.fullmatch(normalized)
+    if direct:
+        return tv.control(settings, direct[2], direct[1])
     match = TV.fullmatch(normalized)
     if match:
         vendor, operation = match.groups()
