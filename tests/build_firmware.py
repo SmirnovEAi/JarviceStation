@@ -16,7 +16,7 @@ def build(profile):
         shutil.copy(ROOT / "platformio.ini", root)
         dest = root / SKETCH
         dest.mkdir()
-        for name in (SKETCH + ".ino", "ui.h", "network.h", "secrets.example.h", "vpn.example.h"):
+        for name in (SKETCH + ".ino", "ui.h", "network.h", "storage.h", "secrets.example.h", "vpn.example.h"):
             shutil.copy(ROOT / SKETCH / name, dest)
         config = (dest / "secrets.example.h").read_text()
         (dest / "secrets.h").write_text(config.replace("// #define PC_WOL_MAC", "#define PC_WOL_MAC"))
