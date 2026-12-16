@@ -21,12 +21,14 @@ small{display:block;color:#46556c;margin:6px 0}a{color:#124d8d}
 <h1>Умная плата · аудиомост</h1>
 <section>
 <h2>Проверка команды</h2>
-<form id="run"><label>Текст команды<input required maxlength="300" id="command" placeholder="Проверка связи"></label>
+<form id="run"><label>Текст команды<input required maxlength="4096" id="command" placeholder="Джарвис, проверка связи"></label>
 <button>Выполнить текст</button>
+<button type="button" class="secondary" id="wake">Разбудить ПК по сети</button>
+<small>Джарвис — управление · ДжарвисGPT — вопрос · ДжарвисCode — задача для ПК</small>
 
 <button hidden type="button" id="tone" class="secondary">Проверить звук</button><button hidden type="button" id="playback" class="secondary">Статус аудио</button><button hidden type="button" id="stop" class="secondary">Остановить</button></form>
 <pre id="output" role="status" aria-live="polite"></pre>
-<a id="link" hidden target="_blank" rel="noopener noreferrer">Открыть в Яндекс Музыке</a>
+<a id="link" hidden target="_blank" rel="noopener noreferrer">Открыть трек</a>
 </section>
 <section><h2>Команды и API</h2>
 <label>Порог косинусного сходства, %<input id="threshold" type="number" min="0" max="100" value="82" required></label>
@@ -77,7 +79,7 @@ function output(value) {
     value.message
   ].filter(Boolean).join("\n");
   id("link").hidden = true;
-  if (typeof value.link === "string" && new URL(value.link).origin === "https://music.yandex.ru") {
+  if (typeof value.link === "string" && ["https://music.yandex.ru","https://open.spotify.com","https://music.youtube.com"].includes(new URL(value.link).origin)) {
     id("link").href = value.link;
     id("link").hidden = false;
   }
@@ -128,6 +130,7 @@ function secrets(data) {
 async function show(path, payload) {
   try { output(await request(path, payload)); } catch (err) { output({message:err.message}); }
 }
+id("wake").onclick = () => show("/wake", {});
 id("run").onsubmit = event => {event.preventDefault(); show("/run", {text:id("command").value});};
 id("tone").onclick = () => show("/tone", {});
 id("playback").onclick = () => show("/playback");

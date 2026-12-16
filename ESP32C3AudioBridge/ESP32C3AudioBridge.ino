@@ -4,13 +4,21 @@
 #include <WiFi.h>
 #include <LittleFS.h>
 
+#if __has_include("secrets.h")
 #include "secrets.h"
+#elif defined(JARVICE_TEST_BUILD)
+#include "secrets.example.h"
+#else
+#error "Create secrets.h from secrets.example.h before flashing"
+#endif
+#include "network.h"
 #include "ui.h"
 
 WebServer site(80);
 
 namespace {
 constexpr size_t MAX_CONFIG_BLOB = 12288;
+constexpr size_t MAX_AUTH_BLOB = 24576;
 constexpr char CONFIG_PATH[] = "/dashboard.cfg";
 constexpr char STAGED_PATH[] = "/dashboard.new";
 String serialLine;
@@ -30,7 +38,7 @@ void sendStoredConfig(const char* path) {
     return;
   }
   File file = LittleFS.open(path, "r");
-  if (!file || file.size() > MAX_CONFIG_BLOB) {
+  if (!file || file.size() > MAX_AUTH_BLOB) {
     Serial.println(F("CFG ERROR READ"));
     return;
   }
@@ -53,32 +61,36 @@ void handleSerialLine(const String& line) {
     Serial.println(F("CFG ERROR KEY"));
     return;
   }
-  const String operation = line.substring(4, separator);
+  String operation = line.substring(4, separator);
+  const bool auth = operation.startsWith("AUTH");
+  if (auth) operation.remove(0, 4);
+  const char* target = auth ? "/chatgpt.cfg" : CONFIG_PATH;
+  const char* staged = auth ? "/chatgpt.new" : STAGED_PATH;
   if (operation == "INFO") {
     Serial.print(F("CFG IP "));
     Serial.println(WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : String("offline"));
     return;
   }
-  if (operation == "INIT" && !storageReady) {
-    storageReady = LittleFS.format() && LittleFS.begin();
+  if (!auth && operation == "INIT" && !storageReady) {
+    storageReady = LittleFS.begin(true);
   }
   if (!storageReady) {
     Serial.println(F("CFG ERROR FS"));
-  } else if (operation == "INIT") {
+  } else if (!auth && operation == "INIT") {
     Serial.println(F("CFG OK"));
   } else if (operation == "GET" || operation == "STAGED") {
-    sendStoredConfig(operation == "GET" ? CONFIG_PATH : STAGED_PATH);
+    sendStoredConfig(operation == "GET" ? target : staged);
   } else if (operation == "PUT" && body >= 0) {
     const size_t length = line.length() - body - 1;
-    if (!length || length > MAX_CONFIG_BLOB) {
+    if (!length || length > (auth ? MAX_AUTH_BLOB : MAX_CONFIG_BLOB)) {
       Serial.println(F("CFG ERROR SIZE"));
       return;
     }
-    File file = LittleFS.open(STAGED_PATH, "w");
+    File file = LittleFS.open(staged, "w");
     const size_t written = file ? file.write(reinterpret_cast<const uint8_t*>(line.c_str() + body + 1), length) : 0;
     file.close();
     Serial.println(written == length ? F("CFG OK") : F("CFG ERROR WRITE"));
-  } else if (operation == "COMMIT" && LittleFS.rename(STAGED_PATH, CONFIG_PATH)) {
+  } else if (operation == "COMMIT" && LittleFS.rename(staged, target)) {
     Serial.println(F("CFG OK"));
   } else {
     Serial.println(F("CFG ERROR COMMAND"));
@@ -94,11 +106,19 @@ void pollSerialConfig() {
       serialLine = String();
       discardLine = false;
     } else if (byte != '\r' && !discardLine) {
-      discardLine = serialLine.length() >= MAX_CONFIG_BLOB + 128 || !serialLine.concat(byte);
+      discardLine = serialLine.length() >= MAX_AUTH_BLOB + 128 || !serialLine.concat(byte);
     }
     yield();
   }
 }
+}
+
+// HTTP calls can block while the bridge refreshes OAuth over this same USB port.
+void storageTask(void*) {
+  for (;;) {
+    pollSerialConfig();
+    vTaskDelay(pdMS_TO_TICKS(10));
+  }
 }
 
 void sendJson(int status, const String &payload) {
@@ -130,8 +150,12 @@ bool connectBridge(HTTPClient &http, WiFiClient &client, const char *path) {
 void proxy(const char *path, bool post) {
   if (post ? !allowPost() : !authenticate()) return;
   const String body = post ? site.arg("plain") : "";
-  if (body.length() > 6144) {
+  if (body.length() > 24576) {
     sendJson(413, R"({"ok":false,"message":"Конфигурация слишком большая."})");
+    return;
+  }
+  if (!vpnReady()) {
+    sendJson(503, R"({"ok":false,"message":"VPN ещё не готов."})");
     return;
   }
   WiFiClient client;
@@ -164,7 +188,9 @@ void setup() {
   WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   storageReady = LittleFS.begin(false);
-  const char* headers[] = {"X-SmartBoard"};
+  xTaskCreate(storageTask, "usb-config", 6144, nullptr, 1, nullptr);
+  startClock();
+  static const char* headers[] = {"X-SmartBoard"};
   site.collectHeaders(headers, 1);
   site.on("/", HTTP_GET, [] {
     if (!authenticate()) return;
@@ -175,6 +201,11 @@ void setup() {
   site.on("/config", HTTP_GET, [] { proxy("/config", false); });
   site.on("/config", HTTP_POST, [] { proxy("/config", true); });
   site.on("/oauth", HTTP_POST, [] { proxy("/oauth", true); });
+  site.on("/wake", HTTP_POST, [] {
+    if (!allowPost()) return;
+    if (wakePc()) sendJson(200, R"({"ok":true,"message":"Пакет Wake-on-LAN отправлен."})");
+    else sendJson(503, R"({"ok":false,"message":"Проверьте Wi-Fi и MAC-адрес ПК в прошивке."})");
+  });
   site.on("/run", HTTP_POST, [] { proxy("/run", true); });
   site.on("/tone", HTTP_POST, [] { proxy("/tone", true); });
   site.on("/stop", HTTP_POST, [] { proxy("/stop", true); });
@@ -186,7 +217,7 @@ void setup() {
 }
 
 void loop() {
-  pollSerialConfig();
+  maintainVpn();
   static bool wasConnected = false;
   const bool connected = WiFi.status() == WL_CONNECTED;
   if (connected && !wasConnected) {

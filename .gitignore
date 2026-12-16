@@ -232,3 +232,10 @@ __pycache__/
 *.log
 model-ru/
 model-spk/
+.pio/
+**/vpn.h
+*.pem
+*.key
+*.conf
+*.tmp
+.jarvice/
