@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Микрофон SmartBoard",
+  "version": "1.0",
+  "description": "Переключает микрофон открытой локальной панели SmartBoard.",
+  "host_permissions": ["http://localhost:8787/*", "http://127.0.0.1:8787/*"],
+  "background": {"service_worker": "shortcut.js"},
+  "content_scripts": [
+    {"matches": ["http://localhost:8787/*", "http://127.0.0.1:8787/*"], "js": ["panel.js"]}
+  ],
+  "commands": {"toggle-mic": {
+    "suggested_key": {"default": "Ctrl+Shift+7"},
+    "description": "Переключить микрофон",
+    "global": true
+  }}
+}

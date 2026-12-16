@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Панель ассистента</title>
+<style>
+:root{color-scheme:light;--text:#152a27;--muted:#415b56;--sheet:#f9fbf8;--accent:#0f6355;--line:#c4d6ce}
+*{box-sizing:border-box}body{margin:0;background:#e8f0eb;color:var(--text);font:16px/1.45 system-ui,sans-serif}
+main{max-width:980px;margin:auto;padding:32px 20px 60px}header,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:24px}h1,h2,h3,p{margin:0 0 12px}h1{font-size:clamp(2rem,4vw,3rem);letter-spacing:-.05em}
+section{margin-bottom:20px}button,input,textarea,select{font:inherit}button{cursor:pointer;background:var(--accent);border:1px solid transparent;color:white;padding:9px 14px;border-radius:10px}
+button:disabled{opacity:.55;cursor:not-allowed}button.alt{color:var(--text);background:var(--sheet);border-color:var(--line)}
+button[aria-pressed=true]{background:#984939}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #1b6cba;outline-offset:3px}
+input:not([type=checkbox]),textarea,select{border:1px solid var(--line);border-radius:8px;background:white;color:var(--text);padding:8px;width:100%}
+label{display:block;margin:10px 0}fieldset{border:1px solid var(--line);border-radius:12px;margin:12px 0;padding:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px}
+button.card{text-align:left;min-height:110px;padding:18px;border:1px solid var(--line);border-radius:20px;background:var(--sheet);color:var(--text)}
+button.card:hover{border-color:var(--accent)}.card strong{display:block;font-size:1.2rem;margin-bottom:5px}.card span,small{color:var(--muted)}
+.surface{background:var(--sheet);border:1px solid var(--line);border-radius:18px;padding:18px}
+#command{flex:1;min-width:220px;width:auto}#voice-mode{width:auto}#output{white-space:pre-wrap;overflow-wrap:anywhere;min-height:1.5em;margin:10px 0}
+#crumb{margin-bottom:12px}.method{padding:9px 0;border-bottom:1px solid var(--line)}code{overflow-wrap:anywhere}a{color:var(--accent)}#mic{touch-action:none}
+[hidden]{display:none!important}
+</style></head>
+<body><main>
+<header><h1 id="title">Ассистент</h1><nav class="row"><button id="home" class="alt">Сферы</button><button id="settings" class="alt" hidden>Настройки</button></nav></header>
+<section class="surface" aria-label="Команда">
+<form id="run" class="row"><input id="command" aria-label="Текст команды" placeholder="Джарвис, включи песню…" maxlength="300" required><button>Выполнить</button></form>
+<div class="row">
+<label>Микрофон <select id="voice-mode"><option value="click">По кнопке</option><option value="hold">Пока кнопка зажата</option><option value="always">Ожидать имя</option></select></label>
+<button id="mic" type="button" class="alt" aria-pressed="false">Включить микрофон</button>
+</div>
+<small id="speaker-info" aria-label="Режим проверки говорящего"></small>
+<small id="voice-status" role="status"></small><p id="output" role="status" aria-live="polite"></p>
+<a id="track" hidden target="_blank" rel="noopener noreferrer">Открыть в Яндекс Музыке</a>
+</section>
+<nav id="crumb" aria-label="Текущий раздел"></nav>
+<section id="page" aria-label="Сферы и настройки"></section>
+</main><script src="/dashboard.js" defer></script></body></html>

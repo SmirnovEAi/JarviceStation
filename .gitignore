@@ -221,3 +221,14 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+secrets.h
+**/secrets.h
+settings.json
+**/settings.json
+.venv/
+__pycache__/
+*.bin
+*.log
+model-ru/
+model-spk/

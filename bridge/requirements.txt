@@ -1,0 +1,7 @@
+sentence-transformers>=3,<6
+numpy>=1.20
+vosk==0.3.44; sys_platform == "darwin"
+vosk==0.3.45; sys_platform != "darwin"
+yandex-music>=3.2.3,<4
+cryptography>=41
+pyserial>=3.5,<4
