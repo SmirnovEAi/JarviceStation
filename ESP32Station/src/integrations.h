@@ -71,16 +71,37 @@ String integration(commands::Kind kind,const String& text) {
     if(!http.open("https://api.iot.yandex.net/v1.0/user/info","Bearer "+token))return http.error();
     return "Яндекс Дом доступен.";
   }
-  bool spotify=kind==Spotify;
-  String token=get(spotify?"SPOTIFY_ACCESS_TOKEN":"YOUTUBE_API_KEY");
-  if(!token.length())return "Настройте ключ музыкального сервиса.";
+  bool spotify=kind==Spotify || kind==SpotifyPlay;
+  if(!spotify && kind!=YouTube)return "Неизвестная интеграция.";
+  String token;
+  if(spotify){String error=services::spotify(token);if(error.length())return error;}
+  else token=get("YOUTUBE_API_KEY");
+  if(!token.length()){
+    if(!spotify)return "https://music.youtube.com/search?q="+encodeText(text);
+    return "Укажите токен или параметры PKCE Spotify.";
+  }
   String url=spotify?"https://api.spotify.com/v1/search?type=track&limit=1&q="+encodeText(text):
     "https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoCategoryId=10&maxResults=1&q="+encodeText(text);
   if(!spotify)http.googleKey=token;
   if(!http.open(url,spotify?"Bearer "+token:String()))return http.error();
-  DynamicJsonDocument res(12288);
-  if(deserializeJson(res,http))return "Ошибка ответа музыкального сервиса.";
-  if(spotify)return res["tracks"]["items"][0]["external_urls"]["spotify"]|"Трек не найден.";
-  String id=res["items"][0]["id"]["videoId"]|"";
-  return id.length()==11?"https://music.youtube.com/watch?v="+id:String("Трек не найден.");
+  StaticJsonDocument<320> filter;
+  if(spotify)filter["tracks"]["items"][0]["id"]=true;
+  else filter["items"][0]["id"]["videoId"]=true;
+  DynamicJsonDocument res(900);
+  if(deserializeJson(res,http,DeserializationOption::Filter(filter)))return "Ошибка ответа музыкального сервиса.";
+  http.close();
+  if(!spotify){
+    String id=res["items"][0]["id"]["videoId"]|"";
+    return id.length()==11?"https://music.youtube.com/watch?v="+id:String("Трек не найден.");
+  }
+  String id=res["tracks"]["items"][0]["id"]|"";
+  if(!id.length()||id.length()>64)return "Трек не найден.";
+  for(char c:id)if(!isalnum(c))return "Ошибка идентификатора Spotify.";
+  if(kind==SpotifyPlay){
+    Https player;player.put=true;
+    String body="{\"uris\":[\"spotify:track:"+id+"\"]}";
+    if(!player.post("https://api.spotify.com/v1/me/player/play","Bearer "+token,body))
+      return player.code==403||player.code==404?String("Проверьте Premium, доступ и активное устройство Spotify Connect."):player.error();
+  }
+  return "https://open.spotify.com/track/"+id;
 }

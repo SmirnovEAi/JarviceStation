@@ -45,7 +45,7 @@ String change(JsonDocument& d){
       if(p.type=='c')return "Уже подключено.";
       if(!d["enable"].is<bool>())return "Проверьте выбор.";
       bool enable=d["enable"];
-      if(p.type=='i' && enable && !prefs::get("speech").length())return "Сначала задайте ключ SpeechKit в «Сервисы и ключи».";
+      if(p.type=='i' && enable && !prefs::get("speech").length())return "Сначала задайте ключ SpeechKit в «Интеграции».";
       if(p.active==enable)return "";
       String key=n.id+"."+p.id;
       size_t need=std::min(size_t(8500),prefs::values.memoryUsage()+JSON_ARRAY_SIZE(48)+128);

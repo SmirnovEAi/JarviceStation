@@ -17,7 +17,7 @@ inline String b64(const uint8_t* bytes,size_t size) {
   if(!buf || mbedtls_base64_encode(buf.get(),len,&len,bytes,size)) return "";
   return String((char*)buf.get(),len);
 }
-inline bool crypt(uint8_t *data, size_t size, const char *domain,bool seal) {
+inline bool crypt(uint8_t *data, size_t size, const char *domain,bool seal,const uint8_t *importKey=nullptr) {
   uint8_t key[32];
   // Arduino-ESP32 2.x omits mbedtls_hkdf. RFC 5869 SHA-256, one output block.
   uint8_t salt[32]={}, prk[32];
@@ -25,6 +25,7 @@ inline bool crypt(uint8_t *data, size_t size, const char *domain,bool seal) {
   int err=mbedtls_md_hmac(sha,salt,32,(const uint8_t*)BOARD_KEY,strlen(BOARD_KEY),prk);
   String info=String(domain)+char(1);
   if(!err)err=mbedtls_md_hmac(sha,prk,32,(const uint8_t*)info.c_str(),info.length(),key);
+  if(importKey && !seal)memcpy(key,importKey,32);
   memset(prk,0,sizeof(prk));
   mbedtls_gcm_context g; mbedtls_gcm_init(&g);
   if (!err) err=mbedtls_gcm_setkey(&g,MBEDTLS_CIPHER_ID_AES,key,256);
@@ -52,7 +53,7 @@ inline bool read(const char *path,const char *domain,JsonDocument& doc,bool impo
   const char *s=(const char*)buf.get()+12;
   if(import) {
     StaticJsonDocument<256> filter;
-    filter["access_token"]=true; filter["environment"]=true;
+    filter["access_token"]=true;filter["client_id"]=true;filter["client_secret"]=true;filter["environment"]=true;
     return !deserializeJson(doc,s,size-28,DeserializationOption::Filter(filter));
   }
   return !deserializeJson(doc,s,size-28);
@@ -68,6 +69,8 @@ inline void begin() {
   if(LittleFS.exists("/dashboard.cfg") && read("/dashboard.cfg",legacy,old,true)) {
     if(!values.containsKey("music") && old["access_token"].is<const char*>())
       values["music"]=old["access_token"];
+    if(!values.containsKey("YANDEX_CLIENT_ID") && old["client_id"].is<const char*>())values["YANDEX_CLIENT_ID"]=old["client_id"];
+    if(!values.containsKey("YANDEX_CLIENT_SECRET") && old["client_secret"].is<const char*>())values["YANDEX_CLIENT_SECRET"]=old["client_secret"];
     for(auto pair: old["environment"].as<JsonObject>())
       if(!values.containsKey(pair.key().c_str())) values[String(pair.key().c_str())]=pair.value();
   }

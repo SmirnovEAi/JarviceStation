@@ -1,5 +1,27 @@
 #pragma once
 #include <esp_http_client.h>
+#include <esp_tls.h>
+namespace portal {
+void reserve();void pauseTLS();void resumeTLS();
+struct CloudAccess {
+  CloudAccess(){pauseTLS();}
+  ~CloudAccess(){resumeTLS();}
+};
+}
+struct NetCheck {
+  int stage=0,code=0,tls=0,flags=0,err=0;
+  uint32_t heap=0,largest=0;
+  void report(JsonDocument& d){
+    auto n=d.createNestedArray("networkCheck");
+    for(int v:{stage,code,tls,flags,err,int(heap),int(largest)})n.add(v);
+  }
+} netCheck;
+inline esp_err_t traceConnection(esp_http_client_event_t* event){
+  if(event->event_id==HTTP_EVENT_DISCONNECTED && event->data && netCheck.stage<4){
+    esp_tls_get_and_clear_last_error((esp_tls_error_handle_t)event->data,&netCheck.tls,&netCheck.flags);
+  }
+  return ESP_OK;
+}
 // Arduino ships a different header with the same name. Use IDF's built-in CA bundle.
 extern "C" esp_err_t esp_crt_bundle_attach(void *conf);
 
@@ -16,7 +38,7 @@ String encodeText(const String& text) {
 
 struct Https : Stream {
   esp_http_client_handle_t client=nullptr;
-  int code=0; String stamp,nonce,signature,googleKey;
+  bool put=false;int code=0; String stamp,nonce,signature,googleKey;
   char buf[768]; int pos=0, last=0; size_t received=0;
   Https() {setTimeout(15000);}
   Https(const Https&)=delete;
@@ -24,10 +46,13 @@ struct Https : Stream {
   void close(){if(client){esp_http_client_cleanup(client);client=nullptr;}}
   bool open(const String& url,const String& auth="",const uint8_t *data=nullptr,size_t length=0,
             const char *content="application/json", const char* extra=nullptr,bool claude=false,int (*pull)(uint8_t*)=nullptr) {
+    netCheck=NetCheck();
     if(!url.startsWith("https://") || time(nullptr)<1700000000 || WiFi.status()!=WL_CONNECTED) return false;
-    esp_http_client_config_t conf={};
-    conf.url=url.c_str(); conf.crt_bundle_attach=esp_crt_bundle_attach;
-    conf.timeout_ms=18000; conf.disable_auto_redirect=true; conf.buffer_size=2048;conf.buffer_size_tx=4096;
+    portal::reserve();
+    netCheck.heap=ESP.getFreeHeap();netCheck.largest=ESP.getMaxAllocHeap();netCheck.stage=1;
+    esp_http_client_config_t conf={};conf.event_handler=traceConnection;
+    conf.user_agent="JarviceStation/2 (ESP32-C3)";conf.url=url.c_str(); conf.crt_bundle_attach=esp_crt_bundle_attach;
+    conf.timeout_ms=18000; conf.disable_auto_redirect=true; conf.buffer_size=2048;conf.buffer_size_tx=std::max(size_t(3072),size_t(auth.length()+560));
     client=esp_http_client_init(&conf);
     if(!client) return false;
     if(signature.length()){
@@ -42,10 +67,13 @@ struct Https : Stream {
     }else if(auth.length()) esp_http_client_set_header(client,"Authorization",auth.c_str());
     if(extra) esp_http_client_set_header(client,"X-Yandex-Music-Client",extra);
     if(data || pull) {
-      esp_http_client_set_method(client,HTTP_METHOD_POST);
+      esp_http_client_set_method(client,put?HTTP_METHOD_PUT:HTTP_METHOD_POST);
       esp_http_client_set_header(client,"Content-Type",content);
     }
-    if(esp_http_client_open(client,length)!=ESP_OK) return false;
+    netCheck.stage=2;
+    netCheck.code=esp_http_client_open(client,length);
+    if(netCheck.code!=ESP_OK){netCheck.err=esp_http_client_get_errno(client);return false;}
+    netCheck.stage=3;
     size_t done=0;
     prefs::Ptr chunk(pull?new(std::nothrow) uint8_t[2048]:nullptr);
     if(pull && !chunk)return false;
@@ -60,7 +88,7 @@ struct Https : Stream {
       }
     }
     if(esp_http_client_fetch_headers(client)<0) return false;
-    code=esp_http_client_get_status_code(client);
+    code=esp_http_client_get_status_code(client);netCheck.code=code;netCheck.stage=4;
     return code>=200 && code<300;
   }
   bool post(const String& url,const String& auth,const String& data,const char *type="application/json",bool claude=false){
@@ -82,6 +110,27 @@ struct Https : Stream {
   int available() override {return std::max(last-pos,0);}
   size_t write(uint8_t) override {return 0;}
   void flush() override {}
-  String error() { return code?String("Сервис вернул HTTP ")+code:"Нет защищённого соединения. Проверьте сеть и время."; }
+  String loginError(){
+    if(code!=400 && code!=401 && code!=403 && code!=429)return error();
+    if(code==429)return "OpenAI ограничил частоту запросов. Повторите позже.";
+    char text[1537];
+    int n=take((uint8_t*)text,sizeof(text)-1);
+    text[std::max(0,n)]=0;
+    if(strstr(text,"unsupported_country_region_territory") || strstr(text,"country, region") ||
+       strstr(text,"unsupported_country"))return "OpenAI отклонил регион сети платы (HTTP 403).";
+    if(strstr(text,"invalid_grant") || strstr(text,"refresh_token_expired") || strstr(text,"refresh_token_reused") ||
+       strstr(text,"refresh_token_invalidated"))return "Сессия недействительна. Повторите вход в ChatGPT.";
+    if(strstr(text,"cf-chl-") || strstr(text,"Just a moment") || strstr(text,"challenge-platform"))
+      return "OpenAI требует браузерную проверку. Обновление на плате отклонено (HTTP 403).";
+    if(code==403)return "OpenAI отклонил обновление или вход (HTTP 403). Проверьте доступ аккаунта и сети.";
+    return "Повторите вход в ChatGPT.";
+  }
+  String error() {
+    if(code)return String("Сервис вернул HTTP ")+code;
+    if(time(nullptr)<1700000000)return "Жду синхронизации времени для HTTPS.";
+    if(WiFi.status()!=WL_CONNECTED)return "Нет подключения к Wi-Fi.";
+    if(netCheck.heap && netCheck.heap<59000)return "Мало памяти для HTTPS. Закройте лишние вкладки станции.";
+    return "Нет защищённого соединения. Проверьте доступ к сервису из сети платы.";
+  }
 };
 inline String jsonString(JsonDocument &doc) {String s;serializeJson(doc,s);return s;}

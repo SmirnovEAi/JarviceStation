@@ -9,19 +9,26 @@
 #include "commands.h"
 #include "settings.h"
 #include "wifi_setup.h"
-#include "page.h"
+#include "packed_page.h"
+#include "profile.h"
+#include "journal.h"
 #include "../../ESP32C3AudioBridge/network.h"
 
 std::atomic<bool> cancelled(false);
 
 SemaphoreHandle_t guard;
 TaskHandle_t worker;
-bool busy=false;
+bool busy=false;int checkedPlan=0,checkedMusic=0;
+events::Event lastKind=events::Unknown;
+bool sent=false;
+uint32_t completion=0;
+
 String queued, result="Готов к командам.";
 String btStatus,btList;
 unsigned long lastBt=0;
 const char *fields[]={"speech","music","OPENAI_API_KEY","OPENAI_MODEL","SMARTBOARD_YANDEX_HOME_TOKEN",
   "YANDEX_TV_ID","HA_URL","HA_TOKEN","SBER_TV_ENTITY","PC_URL","PC_KEY","SPOTIFY_ACCESS_TOKEN",
+  "SPOTIFY_CLIENT_ID","SPOTIFY_REFRESH_TOKEN","YANDEX_CLIENT_ID","YANDEX_CLIENT_SECRET","PC_WOL_MAC_ADDR",
   "YOUTUBE_API_KEY","ANTHROPIC_API_KEY","ANTHROPIC_MODEL"};
 void progress(const String& s){
   xSemaphoreTake(guard,portMAX_DELAY);result=s;xSemaphoreGive(guard);
@@ -29,6 +36,8 @@ void progress(const String& s){
 #include "webclient.h"
 #include "links.h"
 #include "audio.h"
+#include "chatgpt.h"
+#include "service_tokens.h"
 #include "cloud.h"
 
 void commandsTask(void*) {
@@ -37,10 +46,37 @@ void commandsTask(void*) {
     xSemaphoreTake(guard,portMAX_DELAY);
     String text; text=std::move(queued);
     xSemaphoreGive(guard);
-    String answer=executeCommand(text);
+    String answer;
+    sent=false;lastKind=events::Unknown;
+    if(text[0]>=3 && text[0]<=7)portal::pauseTLS();
+    if(text[0]=='\x03'){
+      lastKind=events::ChatLogin;
+      answer=chat::exchange(text.substring(1));sent=!answer.length();
+      if(sent){chat::modelCache="";answer="Вход в ChatGPT подтверждён.";}
+    }else if(text[0]=='\x04'){
+      lastKind=events::ChatLogout;answer=chat::disconnect(sent);
+    }else if(text[0]=='\x05'){
+      lastKind=events::ChatCheck;String access,slug;
+      answer=chat::token(access);
+      if(!answer.length())answer=chat::model(access,slug);
+      sent=!answer.length();if(sent)answer="План ChatGPT доступен. Модель · "+slug;
+    }else if(text[0]=='\x06'){
+      lastKind=events::Config;answer=services::yandex(text.substring(1),sent);
+    }else if(text[0]=='\x07'){
+      lastKind=events::MusicCheck;answer=services::checkMusic(sent);
+    }else answer=executeCommand(text);
+    portal::resumeTLS();
     xSemaphoreTake(guard,portMAX_DELAY);
     result=cancelled?String("Остановлено."):answer;
-    busy=false;
+    if(lastKind==events::ChatCheck||lastKind==events::Assistant)checkedPlan=sent?1:-1;
+    if(lastKind==events::ChatLogout||lastKind==events::ChatLogin)checkedPlan=0;
+    if(lastKind==events::MusicCheck)checkedMusic=sent?1:-1;
+    if(lastKind!=events::Unknown){
+      auto phase=cancelled?events::Failed:sent?events::Done:events::Started;
+      if(!sent && (lastKind==events::MusicCheck||lastKind==events::ChatCheck||lastKind==events::ChatLogin||lastKind==events::ChatLogout||lastKind==events::Assistant))phase=events::Failed;
+      events::add(lastKind,phase);events::save();
+    }
+    completion=millis();busy=false;
     xSemaphoreGive(guard);
   }
 }
@@ -73,6 +109,24 @@ String handle(JsonDocument& d){
     if(!worker)return "Не удалось запустить задачу команд.";
     if(uint8_t(text[0])<32)return "Проверьте команду.";
     launch(text);
+  }else if(op=="musicCheck"){
+    if(busy||!worker||wifiSetup::until||wifiSetup::scanning)return "Плата занята.";
+    launch(String(char(7)));
+  }else if(op=="yandexCode"){
+    String code=d["code"]|"";
+    if(!code.length() || code.length()>1024 || busy || !worker || wifiSetup::until || wifiSetup::scanning)return "Проверьте код или дождитесь готовности платы.";
+    launch(String(char(6))+code);
+  }else if(op=="authFinish"||op=="authExit"||op=="authCheck"){
+    if(busy||!worker||wifiSetup::until||wifiSetup::scanning)return "Плата занята.";
+    if(op=="authFinish"){
+      String code;
+      if(!chat::accept(d,code))return "Вход отменён или истёк. Повторите авторизацию.";
+      launch(String(char(3))+code);
+    }else if(!profile::connected)return "Сначала войдите в ChatGPT.";
+    else launch(String(char(op=="authExit"?4:5)));
+  }else if(op=="clearEvents"){
+    if(busy || !events::clear())return "Журнал не очищен.";
+    result="Журнал очищен.";
   }else if(op=="stop"){cancelled=true;result="Остановлено.";}
   else if(op=="keys"){
     if(busy || wifiSetup::until)return "Дождитесь завершения операции.";
@@ -80,10 +134,16 @@ String handle(JsonDocument& d){
     for(auto name:fields){
       if(!d["values"].containsKey(name))continue;
       String value=d["values"][name]|"";value.trim();
+      if(d["values"][name].isNull()){next[name]="";continue;}
+      if(!strcmp(name,"PC_WOL_MAC_ADDR")){uint8_t mac[6];if(!services::macAddress(value,mac))return "Проверьте MAC-адрес ПК.";}
       if(!value.length() || value.length()>2048 || value.indexOf('\r')>=0 || value.indexOf('\n')>=0)return "Недопустимое значение.";
       next[name]=value;
     }
+    if((next["PC_URL"]!=prefs::values["PC_URL"] && !d["values"].containsKey("PC_KEY")) ||
+       (next["HA_URL"]!=prefs::values["HA_URL"] && !d["values"].containsKey("HA_TOKEN")))
+      return "При изменении адреса задайте ключ этого сервера.";
     if(!prefs::save(next))return "Плата не подтвердила сохранение.";
+    checkedMusic=0;services::spotifyAccess="";events::add(events::Config,events::Done);events::save();
   }else if(op=="wifi" || op=="scan"){
     if(busy || wifiSetup::until || wifiSetup::scanning)return "Устройство занято.";
     if(op=="scan")wifiSetup::scan();
@@ -113,6 +173,22 @@ String control(const char* input){
   DynamicJsonDocument d(capacity);
   if(deserializeJson(d,input))return R"({"ok":false,"message":"Проверьте JSON."})";
   if(xSemaphoreTake(guard,pdMS_TO_TICKS(2500))!=pdTRUE)return R"({"ok":false,"message":"Плата занята."})";
+  if(d["op"]=="yandexStart"){
+    String id=prefs::get("YANDEX_CLIENT_ID");d.clear();d["ok"]=bool(id.length());
+    if(id.length())d["url"]="https://oauth.yandex.ru/authorize?response_type=code&client_id="+encodeText(id);
+    else d["message"]="Сохраните Client ID и секрет приложения Яндекса.";
+    String reply=jsonString(d);xSemaphoreGive(guard);return reply;
+  }
+  if(d["op"]=="authStart" || d["op"]=="events"){
+    bool login=d["op"]=="authStart";d.clear();d["ok"]=true;
+    if(login){
+      String url;
+      if(!busy && !wifiSetup::until && WiFi.status()==WL_CONNECTED && time(nullptr)>1700000000)url=chat::start();
+      if(!url.length()){d["ok"]=false;d["message"]="Проверьте сеть, время и доступность платы.";}
+      else d["url"]=url;
+    }else events::exportList(d);
+    String reply=jsonString(d);xSemaphoreGive(guard);return reply;
+  }
   if(d["op"]=="node" || d["op"]=="peers"){
     String response;
     if(d["op"]=="node")response=links::exchange(d,nullptr);
@@ -127,6 +203,10 @@ String control(const char* input){
   d.clear();d["ok"]=!err.length();
   if(err.length()) d["message"]=err;
   else {
+    d["planCheck"]=checkedPlan;d["musicCheck"]=checkedMusic;
+    d["clockOK"]=time(nullptr)>1700000000;
+    if(!busy)netCheck.report(d);
+    d["chatgpt"]=profile::connected.load()?"saved":profile::damaged?"error":profile::legacy&&!profile::loggedOut?"legacy":"empty";
     d["board"]="ESP32-C3";d["heap"]=ESP.getFreeHeap();d["largest"]=ESP.getMaxAllocHeap();d["storage"]=prefs::mounted;d["busy"]=busy;
     d["result"]=result.c_str();d["bt"]=btStatus.c_str();
     auto devices=d.createNestedArray("devices");
@@ -145,6 +225,14 @@ void stationUsb(const char* encoded){
     Serial.println("CFG ERROR FORMAT");return;
   }
   bytes[size]=0;
+  if(size==33 && bytes[0]==0xA5){
+    xSemaphoreTake(guard,portMAX_DELAY);
+    bool ok=!busy && !wifiSetup::until && profile::migrate(bytes.get()+1);
+    mbedtls_platform_zeroize(bytes.get(),size);
+    events::add(events::ChatImport,ok?events::Done:events::Failed);events::save();
+    xSemaphoreGive(guard);
+    Serial.println(ok?"CFG OK":"CFG ERROR IMPORT");return;
+  }
   auto payload=control((char*)bytes.get());
   String response=prefs::b64((const uint8_t*)payload.c_str(),payload.length());
   Serial.print("CFG DATA ");Serial.println(response);
@@ -161,6 +249,7 @@ void setup(){
   guard=xSemaphoreCreateMutex();if(!guard)return;
   prefs::begin();storageReady=prefs::mounted;
   wifiSetup::start();
+  profile::begin();events::begin();events::add(events::Boot,events::Done);
   xTaskCreate(commandsTask,"station",16384,nullptr,1,&worker);
   xTaskCreate(storageTask,"usb",8192,nullptr,1,nullptr);
   portal::start();links::begin();
@@ -171,6 +260,8 @@ void loop(){
   static bool pushed=true;
   xSemaphoreTake(guard,portMAX_DELAY);
   readBt();
+  if(!busy && completion && millis()-completion>180000){result="Готов к командам.";completion=0;}
+  if(!busy && chat::pending.state.length() && millis()-chat::pending.started>=300000)chat::pending=chat::Attempt();
   wifiSetup::tick();
   bool down=digitalRead(9)==LOW;
   if(down && !pushed && !busy && worker && !wifiSetup::until)launch("\x01");

@@ -1,5 +1,6 @@
 #include <cassert>
 #include "commands.h"
+#include "accounts.h"
 #include "first_voice.h"
 
 int main() {
@@ -12,7 +13,8 @@ int main() {
     assert(parse("Джарвис, включи песню Кино").text == "Кино");
     assert(parse("Джарвис, включи Сбер ТВ").kind == TV);
     assert(parse("Джарвис, включи ПК").kind == Wake);
-    assert(parse("Джарвис, включи Spotify artist").kind == Spotify);
+    assert(parse("Джарвис, включи Spotify artist").kind == SpotifyPlay);
+    assert(parse("Джарвис, найди Spotify artist").kind == Spotify);
     assert(parse("Джарвис, стоп музыка").kind == Stop);
     assert(parse("Джарвис, включи ДжарвисGPT").kind == Music);
     assert(parse("...").kind == Unknown);
@@ -37,4 +39,22 @@ int main() {
     wrap.offer(0,45,1500,20000,450);
     wrap.offer(1,47,1300,20000,450);
     assert(wrap.pick(451)==0);
+    using namespace accounts;
+    assert(direct("openid resource.invoke chatgpt.tokens.use.direct"));
+    assert(!direct("openid resource.invoke other.chatgpt.tokens.use.direct"));
+    assert(!direct("openid chatgpt.tokens.use.direct"));
+    assert(callbackOK(4000,2000,"once","once"));
+    assert(!callbackOK(302000,2000,"once","once"));
+    assert(!callbackOK(4000,2000,"bad","once"));
+    assert(!callbackOK(4000,2000,"",""));
+    assert(!belongs("", "dynamic_agent_client"));
+    assert(!belongs("old", "different"));
+    assert(belongs("", "oaiapp_test"));
+    assert(belongs("oaiapp_test", "oaiapp_test"));
+    assert(!safeToken("token\ninvalid"));
+    assert(identityOK("https://auth.openai.com","abc","abc","n","n",100,300,200));
+    assert(!identityOK("https://auth.openai.com","xyz","abc","n","n",100,300,200));
+    assert(!identityOK("https://auth.openai.com","abc","abc","n","n",100,300,300));
+    assert(!identityOK("https://auth.openai.com","abc","abc","x","n",100,300,200));
+    assert(!identityOK("https://wrong.invalid","abc","abc","n","n",100,300,200));
 }

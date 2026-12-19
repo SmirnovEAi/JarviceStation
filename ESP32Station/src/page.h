@@ -13,10 +13,35 @@ label{flex:1 1 230px}input,textarea,select{display:block;color:inherit;width:100
 .device{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #dfe8e3;overflow-wrap:anywhere}
 .device input{width:22px;height:22px;margin:0;flex-shrink:0;accent-color:#116754}
 h3{font-size:16px;margin:20px 0 8px}#routeError{color:#8c421c}input,textarea,select,label{min-width:0}#lan{overflow-wrap:anywhere}a{color:#116754}
+nav{margin-top:16px}nav a{padding:6px 10px;background:#dbe8df;border-radius:9px;text-decoration:none}
+.identity{background:#f3f8f5;border-radius:14px;padding:16px}.identity strong{font-size:22px}
+.state{font-weight:500;font-size:13px;color:#176958;margin-left:6px}
+#keys{display:grid;grid-template-columns:1fr;align-items:start}#keys details{margin:0;padding:12px;min-width:0}
+#keys summary,#how summary{font-size:16px}#keys label{display:block;margin-bottom:12px}
+#keys>button{grid-column:1/-1}#keys details button{font-size:14px}
+#log{font-size:14px;padding-left:22px}#log li{padding:5px 0}#authMessage{margin-bottom:0}
+@media(min-width:680px){#keys{grid-template-columns:1fr 1fr}}
 </style></head><body><main><header><h1>Джарвис</h1><span id="badge">ESP32-C3</span></header>
 <div id="error" role="alert"></div>
 <section><h2>Команда</h2><form id="ask"><textarea id="cmd" rows="2" maxlength="1600" placeholder="Джарвис, проверка связи" required></textarea><button id="submit">Выполнить</button><button type="button" class="alt" data-op="stop">Стоп</button><button class="alt" type="button" id="test">Проверка связи</button></form>
 <p id="result" role="status"></p><small>Джарвис · управление　 ДжарвисGPT · вопрос　 ДжарвисCode · ПК</small></section>
+<nav class="row"><a href="#integrations">Интеграции</a><a href="#connections">Подключения</a><a href="#history">Журнал</a></nav>
+<section id="integrations">
+<h2>Интеграции</h2>
+<div class="identity"><div class="row"><strong>ChatGPT</strong><span class="state" id="plan"></span></div>
+<p id="accountHelp"></p><div class="row"><button id="signIn">Continue with ChatGPT</button>
+<button class="alt" id="checkPlan">Проверить доступ</button><button class="alt" id="signOut">Выйти</button></div>
+<details id="how"><summary>Вход через браузер</summary><p>Для нового входа запустите ChatGPT.command из папки ESP32Station на компьютере с браузером. В открытой вкладке нажмите Continue with ChatGPT. Для действующего входа этот шаг не нужен.</p>
+<small>OpenAI возвращает браузер на 127.0.0.1. Одноразовый приёмник завершится после возврата. Плата сама получает и хранит токены. После входа нажмите «Проверить доступ».</small></details>
+<p id="authMessage" role="status"></p></div>
+<p id="services"></p><small>Раскройте нужный сервис. Пустые поля сохраняют прежние значения. Ключи не отображаются. Сохранённые настройки ещё не подтверждают доступ.</small>
+<form id="keys" autocomplete="off"></form><p id="saved" role="status"></p>
+<div class="row"><button id="musicCheck" class="alt">Проверить Яндекс Музыку</button><span id="musicState" class="state"></span></div><p id="musicNote"></p>
+<details><summary>Вход по коду Яндекса</summary><p>Для приложения с правами Музыки сохраните Client ID и секрет, откройте Яндекс и введите выданный код.</p>
+<button class="alt" id="yaStart">Открыть Яндекс</button>
+<form id="yaForm" autocomplete="off"><label>Одноразовый код<input id="yaCode" type="password" maxlength="1024" required autocomplete="off"></label><button>Подключить</button></form></details></section>
+<details id="history"><summary>Журнал станции</summary><small>Последние 24 события на ESP32. Без записи звука, текста запросов и ответов.</small>
+<div class="row"><button id="reloadLog" class="alt">Обновить</button><button id="clearLog" class="alt">Очистить</button></div><ol id="log"></ol></details>
 <section><h2>Wi-Fi</h2><p id="network">Читаю настройки…</p>
 <div class="row"><button data-op="scan" id="scan" class="alt">Найти сети</button><span>2,4 ГГц</span></div>
 <label>Найденные сети<select id="list"><option>Можно ввести имя вручную</option></select></label>
@@ -41,12 +66,90 @@ h3{font-size:16px;margin:20px 0 8px}#routeError{color:#8c421c}input,textarea,sel
 <section><h2>Выход платы</h2><p id="audio"></p><div class="row"><button class="alt" id="tone">Проверить звук</button>
 <button data-op="btScan" id="btScan">Найти Bluetooth-устройства</button><button data-op="btOff" class="alt" id="btOff">Отключить</button></div><div id="devices"></div>
 <small>Микрофон INMP441 подключается отдельно. Удерживайте BOOT после запуска платы, говорите и отпустите для отправки в SpeechKit.</small></section>
-<details><summary>Сервисы и ключи</summary><p id="services"></p><small>Укажите только изменяемые поля. Существующие ключи с платы не возвращаются. Облачные сервисы могут быть платными.</small>
-<form id="keys" autocomplete="off"></form><p id="saved" role="status"></p></details></main>
+</main>
 <script>
 const $=id=>document.getElementById(id);
-const fields={speech:'Яндекс SpeechKit · API-ключ',music:'Яндекс Музыка · OAuth',OPENAI_API_KEY:'OpenAI · API-ключ',OPENAI_MODEL:'OpenAI · модель',SMARTBOARD_YANDEX_HOME_TOKEN:'Яндекс Дом · токен',YANDEX_TV_ID:'Яндекс ТВ · ID',HA_URL:'Home Assistant · HTTPS',HA_TOKEN:'Home Assistant · токен',SBER_TV_ENTITY:'Сбер ТВ · сущность',PC_URL:'ПК · HTTPS',PC_KEY:'ПК · ключ',SPOTIFY_ACCESS_TOKEN:'Spotify · токен',YOUTUBE_API_KEY:'YouTube · ключ',ANTHROPIC_API_KEY:'Claude · ключ',ANTHROPIC_MODEL:'Claude · модель'};
-for(const [key,title] of Object.entries(fields)){const l=document.createElement('label'),input=document.createElement('input');input.name=key;input.type=/MODEL|URL|ENTITY|_ID/.test(key)?'text':'password';input.autocomplete='off';l.textContent=title;l.append(input);$('keys').append(l)}
+const fields={SPOTIFY_CLIENT_ID:'Spotify · Client ID',SPOTIFY_REFRESH_TOKEN:'Spotify · Refresh token',YANDEX_CLIENT_ID:'Яндекс · Client ID',YANDEX_CLIENT_SECRET:'Яндекс · Client Secret',PC_WOL_MAC_ADDR:'ПК · MAC-адрес',speech:'Яндекс SpeechKit · API-ключ',music:'Яндекс Музыка · OAuth',OPENAI_API_KEY:'OpenAI · API-ключ',OPENAI_MODEL:'OpenAI · модель',SMARTBOARD_YANDEX_HOME_TOKEN:'Яндекс Дом · токен',YANDEX_TV_ID:'Яндекс ТВ · ID',HA_URL:'Home Assistant · HTTPS',HA_TOKEN:'Home Assistant · токен',SBER_TV_ENTITY:'Сбер ТВ · сущность',PC_URL:'ПК · HTTPS',PC_KEY:'ПК · ключ',SPOTIFY_ACCESS_TOKEN:'Spotify · токен',YOUTUBE_API_KEY:'YouTube · ключ',ANTHROPIC_API_KEY:'Claude · ключ',ANTHROPIC_MODEL:'Claude · модель'};
+const groups=[
+ ['OpenAI API',['OPENAI_API_KEY','OPENAI_MODEL'],'ДжарвисGPT · если есть вход ChatGPT, используется план. Оставьте модель пустой для автовыбора по плану.'],
+ ['Яндекс Музыка',['music','YANDEX_CLIENT_ID','YANDEX_CLIENT_SECRET'],'Джарвис, включи песню Кино Группа крови'],
+ ['Яндекс SpeechKit',['speech'],'Речь и озвучка. Облачные сервисы могут быть платными.'],
+ ['Яндекс Дом',['SMARTBOARD_YANDEX_HOME_TOKEN'],'Джарвис, проверь умный дом'],
+ ['Яндекс ТВ',['YANDEX_TV_ID'],'Нужен также токен Яндекс Дома. Джарвис, Яндекс ТВ громче'],
+ ['Сбер ТВ · Home Assistant',['HA_URL','HA_TOKEN','SBER_TV_ENTITY'],'Джарвис, Сбер ТВ тише'],
+ ['Spotify Connect',['SPOTIFY_CLIENT_ID','SPOTIFY_REFRESH_TOKEN','SPOTIFY_ACCESS_TOKEN'],'Джарвис, включи Spotify Queen. Используйте пару PKCE или токен доступа.'],
+ ['YouTube Music',['YOUTUBE_API_KEY'],'Без ключа выдаётся ссылка на поиск.'],
+ ['Claude',['ANTHROPIC_API_KEY','ANTHROPIC_MODEL'],'Джарвис, спроси Клода'],
+ ['Удалённый ПК · Codex',['PC_URL','PC_KEY'],'ДжарвисCode · агент на вашем ПК принимает подписанные задания.'],
+ ['Wake-on-LAN',['PC_WOL_MAC_ADDR'],'Джарвис, включи ПК. MAC в формате 00:11:22:33:44:55.']
+];
+const cards=[];
+for(const [title,names,hint] of groups){
+ const card=document.createElement('details'),head=document.createElement('summary'),badge=document.createElement('span');
+ badge.className='state';head.textContent=title+' ';head.append(badge);card.append(head);
+ const desc=document.createElement('small');desc.textContent=hint;card.append(desc);
+ for(const name of names){
+   const label=document.createElement('label'),input=document.createElement('input');input.name=name;input.autocomplete='off';
+   input.type=/MODEL|URL|ENTITY|_ID|ADDR/.test(name)?'text':'password';
+   input.maxLength=2048;label.textContent=fields[name];label.append(input);card.append(label);
+ }
+ const del=document.createElement('button');del.type='button';del.className='alt';del.textContent='Сбросить настройки сервиса';
+ del.onclick=async()=>{if(confirm('Удалить настройки «'+title+'» с ESP32?')){if(await send({op:'keys',values:Object.fromEntries(names.map(n=>[n,null]))})){for(const n of names)$('keys').elements[n].value='';$('saved').textContent='Настройки удалены.'}}};
+ card.append(del);$('keys').append(card);cards.push({names,badge,del});
+}
+let waitingUntil=0,musicPending=false,loginPending=false,readyLogin=location.hash==='#signin';
+const accountPage=location.hash.startsWith('#return=');
+function showAccount(d){
+ const present=d.chatgpt==='saved';
+ $('musicState').textContent=d.musicCheck===1?'Доступ проверен':d.musicCheck===-1?'Проверка не прошла':d.services.includes('music')?'Вход сохранён':'Нет входа';
+ $('musicCheck').disabled=d.busy||!d.services.includes('music');
+ if(musicPending){$('musicNote').textContent=d.result||'';if(!d.busy)musicPending=false}
+ $('plan').textContent=present?(d.planCheck===1?'Доступ проверен':d.planCheck===-1?'Вход сохранён · проверка не прошла':'Вход сохранён'):d.chatgpt==='legacy'?'Нужен перенос':d.chatgpt==='error'?'Ошибка чтения':'Нет входа';
+ $('accountHelp').textContent=present?'ДжарвисGPT использует план ChatGPT. Для проверки запрашивается список моделей.':
+ d.chatgpt==='legacy'?'Найдена запись прежней панели. Перенесите её один раз по USB или войдите заново.':'Войдите для использования плана или настройте отдельный API-ключ и модель.';
+ $('checkPlan').disabled=$('signOut').disabled=!present||d.busy;
+ $('signIn').disabled=d.busy;
+ if(loginPending){$('authMessage').textContent=d.result||'';if(!d.busy)loginPending=false}
+ $('services').textContent='Настройки на ESP32';
+ for(const {names,badge,del} of cards){
+   const count=names.filter(n=>d.services.includes(n)).length;
+   badge.textContent=count?'Сохранено · '+count:'Настроить';del.hidden=!count;
+   for(const name of names)$('keys').elements[name].placeholder=d.services.includes(name)?'Сохранено на плате':'';
+ }
+}
+async function accountAction(data){
+ loginPending=true;if(!await send(data)){loginPending=false;$('authMessage').textContent=$('error').textContent}
+}
+$('signIn').onclick=async()=>{
+ if(!readyLogin){$('how').open=true;$('authMessage').textContent='Запустите одноразовый приёмник на компьютере с браузером.';return}
+ try{const r=await post({op:'authStart'});if(new URL(r.url).origin==='https://auth.openai.com')location.assign(r.url)}
+ catch(e){$('authMessage').textContent=e.message}
+};
+$('musicCheck').onclick=async()=>{musicPending=true;if(!await send({op:'musicCheck'}))musicPending=false};
+$('checkPlan').onclick=()=>accountAction({op:'authCheck'});
+$('signOut').onclick=()=>{if(confirm('Отозвать доступ ChatGPT и выйти на ESP32?'))accountAction({op:'authExit'})};
+$('yaStart').onclick=async()=>{try{const d=await post({op:'yandexStart'});if(new URL(d.url).origin==='https://oauth.yandex.ru')window.open(d.url,'_blank','noopener,noreferrer')}catch(e){$('saved').textContent=e.message}};
+$('yaForm').onsubmit=async e=>{e.preventDefault();const code=$('yaCode').value.trim();e.target.reset();await accountAction({op:'yandexCode',code})};
+async function showLog(){
+ try{
+   const d=await post({op:'events'});$('log').replaceChildren();
+   for(const [epoch,what,phase] of d.events){
+     const li=document.createElement('li');li.textContent=(epoch>1700000000?new Date(epoch*1000).toLocaleString('ru-RU'):'До синхронизации')+' · '+what+' · '+['Принято','Готово','Ошибка'][phase];$('log').append(li)
+   }
+   if(!d.events.length)$('log').textContent='Журнал пуст.'
+ }catch(e){$('log').textContent=e.message}
+}
+$('reloadLog').onclick=showLog;
+$('history').ontoggle=()=>{if($('history').open)showLog()};
+$('clearLog').onclick=async()=>{if(confirm('Очистить журнал на ESP32?')&&await send({op:'clearEvents'}))showLog()};
+async function signInReturn(){
+ if(!readyLogin&&!accountPage)return;
+ const params=new URLSearchParams(location.hash.slice(8));
+ window.history.replaceState(null,'',location.pathname+'#integrations');$('integrations').scrollIntoView();
+ if(!accountPage)return;
+ if(['code','state','client_id','error'].some(k=>params.getAll(k).length>1))return;
+ await accountAction({op:'authFinish',code:params.get('code')||'',state:params.get('state')||'',client:params.get('client_id')||'',error:params.has('error')})
+}
 const save=document.createElement('button');save.textContent='Сохранить';$('keys').append(save);
 let networks='',peers='';
 function render(d){
@@ -58,10 +161,14 @@ function render(d){
  $('network').textContent=d.wifi?d.wifi+' · '+d.ip:'Подключите плату к домашней сети';
  $('networkInfo').textContent=d.wifiNote || 'Если домашняя сеть недоступна, через 25 секунд появится Jarvice-C3.';
  $('join').disabled=$('scan').disabled=d.connecting||d.scanning||d.busy;
- $('result').textContent=d.result||'';$('submit').disabled=d.busy;
+ if(d.busy)waitingUntil=Date.now()+55000;else waitingUntil=0;
+ $('result').textContent=d.result||'';
+ if(/^https:\/\/(music\.youtube\.com|open\.spotify\.com)\//.test(d.result||'')){
+   const a=document.createElement('a');a.href=d.result;a.target='_blank';a.rel='noopener noreferrer';a.textContent=d.result;$('result').replaceChildren(a)
+ }$('submit').disabled=d.busy;
  $('audio').textContent=d.bt?d.bt:'Для прямого Bluetooth с C3 требуется передатчик. Bluetooth через Mac или телефон настраивается выше.';
  $('btScan').disabled=$('btOff').disabled=!d.bt;
- $('services').textContent='Заданы параметры · '+(d.services.map(k=>fields[k]).join(', ')||'нет');
+ showAccount(d);
  const names=JSON.stringify(d.networks);
  if(networks!==names){networks=names;$('list').replaceChildren(new Option('Выбрать сеть',''),...d.networks.map(n=>new Option(n,n)))}
  const rows=JSON.stringify(d.devices);
@@ -71,7 +178,7 @@ async function send(body){
  try{const r=await fetch('/station',{method:'POST',headers:{'Content-Type':'application/json','X-SmartBoard':'1'},body:JSON.stringify(body),signal:typeof AbortSignal.timeout==='function'?AbortSignal.timeout(20000):undefined});
  const d=await r.json();if(!r.ok||!d.ok)throw Error(d.message||'Ошибка запроса');
  $('error').textContent='';render(d);return true
- }catch(e){$('error').textContent='Не удалось обновить панель. '+e.message;return false}
+ }catch(e){if(body.op==='status'&&Date.now()<waitingUntil)return false;$('error').textContent='Не удалось обновить панель. '+e.message;return false}
 }
 $('list').onchange=()=>{$('ssid').value=$('list').value};
 $('wifi').onsubmit=async e=>{e.preventDefault();if(await send({op:'wifi',ssid:$('ssid').value,password:$('password').value}))$('password').value=''};
@@ -254,5 +361,5 @@ if(location.protocol!=='https:'||!isSecureContext){
  localNote('Для добавления звука браузера откройте HTTPS-сайт самой платы.')
 }
 
-async function poll(){if(!document.hidden){await send({op:'status'});await refresh()}setTimeout(poll,2200)}poll();
+async function poll(){if(!document.hidden){if(await send({op:'status'})&&!$('submit').disabled)await refresh()}setTimeout(poll,$('submit').disabled?7000:3500)}signInReturn().finally(poll);
 </script></body></html>)page";

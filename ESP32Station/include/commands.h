@@ -4,7 +4,7 @@
 #include <cstring>
 namespace commands {
 using std::string;
-enum Kind { Unknown, Check, Stop, Test, Gpt, Music, Next, Wake, Code, Computer, Home, TV, Spotify, YouTube, Claude };
+enum Kind { Unknown, Check, Stop, Test, Gpt, Music, Next, Wake, Code, Computer, Home, TV, Spotify, SpotifyPlay, YouTube, Claude };
 struct Intent { Kind kind; string text; };
 inline string lower(string s) {
   for (size_t i=0; i<s.size(); i++) {
@@ -54,11 +54,12 @@ inline Intent parse(string raw) {
     for(auto op: {"включи","выключи","громче","тише"})
       if (text==string(op)+" "+vendor) return {TV,string(vendor)+" "+op};
   }
+  if(starts(text,"спроси claude")) return {Claude,rest(raw,strlen("спроси claude"))};
   if(starts(text,"спроси клода")) return {Claude,rest(raw,strlen("спроси клода"))};
   for(auto prefix: {"включи ","найди ",""}) {
     for(auto name: {"spotify","спотифай","youtube music","ютуб музыка","ютуб мьюзик"}) {
       string service=string(prefix)+name;
-      if(starts(text,service)) return {name[0]=='s'||string(name)=="спотифай"?Spotify:YouTube,rest(raw,service.size())};
+      if(starts(text,service)) return {name[0]=='s'||string(name)=="спотифай"?(string(prefix)=="включи "?SpotifyPlay:Spotify):YouTube,rest(raw,service.size())};
     }
   }
   for(auto p: {"найди песню","включи песню","включи музыку","поставь","включи"})

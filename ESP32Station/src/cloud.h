@@ -52,9 +52,13 @@ bool speak(const String& answer) {
 String assistant(const String& question,bool gpt) {
   String token=get(gpt?"OPENAI_API_KEY":"ANTHROPIC_API_KEY");
   String model=get(gpt?"OPENAI_MODEL":"ANTHROPIC_MODEL");
-  if(!token.length()||!model.length())return "Задайте API-ключ и модель в разделе «Сервисы и ключи».";
   String answer;
-  {
+  if(gpt && profile::connected){
+    portal::CloudAccess lease;
+    String issue=chat::run(question,answer);
+    if(issue.length())return issue;
+  }else{
+    if(!token.length()||!model.length())return "Настройте вход и модель в разделе «Интеграции».";
     DynamicJsonDocument request(5200);
     request["model"]=model;
     if(gpt){
@@ -79,7 +83,7 @@ String assistant(const String& question,bool gpt) {
   }
   if(!answer.length())return "Ответ без текста.";
   if(answer.length()>3500){unsigned cut=3500;while((uint8_t(answer[cut])&0xc0)==0x80)--cut;answer=answer.substring(0,cut)+"…";}
-  progress(answer);
+  sent=true;progress(answer);
   if(gpt && !speak(answer))answer+="\nОзвучка недоступна. Проверьте ключ SpeechKit и сеть.";
   return answer;
 }
@@ -109,13 +113,14 @@ String executeCommand(const String& raw) {
     if(!commands::hasWake(input.c_str()))return "Начните с имени Джарвис.";
   }
   auto action=parse(input.c_str());
+  lastKind=events::route(action.kind);
   String tail(action.text.c_str());
   if(cancelled)return "Остановлено.";
   switch(action.kind) {
-    case Check:return "Связь работает. Команду обработала ESP32-C3.";
+    case Check:sent=true;return "Связь работает. Команду обработала ESP32-C3.";
     case Stop:return "Остановлено.";
     case Test:return audio::tone();
-    case Wake:return wakePc()?"Пакет Wake-on-LAN отправлен.":"Настройте PC_WOL_MAC и Wi-Fi.";
+    case Wake:sent=services::wake();return sent?"Пакет Wake-on-LAN отправлен.":"Настройте адрес Wake-on-LAN и Wi-Fi.";
     case Unknown:return "Неизвестная команда.";
     default: break;
   }

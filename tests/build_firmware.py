@@ -33,6 +33,7 @@ def build(profile):
             root = root / source.name
             root.mkdir()
             shutil.copy(source / "platformio.ini", root)
+            shutil.copy(source / "pack_page.py", root)
             for directory in ("src", "include"):
                 target = root / directory
                 target.mkdir()
