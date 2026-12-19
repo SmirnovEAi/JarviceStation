@@ -89,7 +89,7 @@ esp_err_t route(httpd_req_t* req) {
   while(done<size){int n=httpd_req_recv(req,data.get()+done,size-done);if(n<=0)return ESP_FAIL;done+=n;}
   data[size]=0;
   httpd_resp_set_type(req,"application/json; charset=utf-8");
-  String out=control(data.get());
+  String out=control(data.get(),secure);
   if(!out.length())return fail(req,"503 Busy");
   return httpd_resp_send(req,out.c_str(),out.length());
 }

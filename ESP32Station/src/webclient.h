@@ -38,6 +38,7 @@ String encodeText(const String& text) {
 
 struct Https : Stream {
   esp_http_client_handle_t client=nullptr;
+  bool vpnError=false;
   bool put=false,noLogging=false;int code=0; String stamp,nonce,signature,googleKey;
   char buf[768]; int pos=0, last=0; size_t received=0;
   Https() {setTimeout(15000);}
@@ -72,7 +73,9 @@ struct Https : Stream {
       esp_http_client_set_header(client,"Content-Type",content);
     }
     netCheck.stage=2;
+    if(!tunnel::protect(url)){vpnError=true;return false;}
     netCheck.code=esp_http_client_open(client,length);
+    if(!tunnel::release()){vpnError=true;return false;}
     if(netCheck.code!=ESP_OK){netCheck.err=esp_http_client_get_errno(client);return false;}
     netCheck.stage=3;
     size_t done=0;
@@ -127,6 +130,7 @@ struct Https : Stream {
     return "Повторите вход в ChatGPT.";
   }
   String error() {
+    if(vpnError)return "Нет соединения WireGuard. Прямой запрос остановлен.";
     if(code)return String("Сервис вернул HTTP ")+code;
     if(time(nullptr)<1700000000)return "Жду синхронизации времени для HTTPS.";
     if(WiFi.status()!=WL_CONNECTED)return "Нет подключения к Wi-Fi.";

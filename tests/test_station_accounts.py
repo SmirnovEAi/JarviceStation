@@ -61,11 +61,12 @@ class StationAccounts(unittest.TestCase):
                     self.assertEqual(status, 303)
                     self.assertEqual(urlsplit(url).query, "")
                     self.assertEqual(url, "https://jarvice.local/#return=code=dummy&state=once&client_id=c")
-                    self.assertTrue(listener.received)
                 self.assertEqual(log.getvalue(), "")
             finally:
                 listener.shutdown()
                 t.join(2)
+            # The handler marks receipt after sending the redirect headers.
+            self.assertTrue(listener.received)
 
     def test_separation(self):
         base = ROOT / "ESP32Station/src"

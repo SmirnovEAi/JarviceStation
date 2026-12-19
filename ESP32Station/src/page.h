@@ -30,7 +30,7 @@ nav{margin-top:16px}nav a{padding:6px 10px;background:#dbe8df;border-radius:9px;
 <select id="provider" disabled><option value="alice">Алиса AI</option><option value="openai" selected>OpenAI</option></select></label>
 <form id="ask"><textarea id="cmd" rows="2" maxlength="1600" placeholder="ДжарвисGPT, сколько дней в году?" required></textarea><button id="submit">Выполнить</button><button type="button" class="alt" data-op="stop">Стоп</button><button class="alt" type="button" id="test">Проверка связи</button></form>
 <p id="result" role="status"></p><small>Джарвис · управление　 ДжарвисGPT · вопрос　 ДжарвисCode · ПК</small></section>
-<nav class="row"><a href="#integrations">Интеграции</a><a href="#connections">Подключения</a><a href="#history">Журнал</a></nav>
+<nav class="row"><a href="#integrations">Интеграции</a><a href="#connections">Подключения</a><a href="#vpn">VPN</a><a href="#history">Журнал</a></nav>
 <section id="integrations">
 <h2>Интеграции</h2>
 <div class="identity"><div class="row"><strong>ChatGPT</strong><span class="state" id="plan"></span></div>
@@ -47,6 +47,22 @@ nav{margin-top:16px}nav a{padding:6px 10px;background:#dbe8df;border-radius:9px;
 <form id="yaForm" autocomplete="off"><label>Одноразовый код<input id="yaCode" type="password" maxlength="1024" required autocomplete="off"></label><button>Подключить</button></form></details></section>
 <details id="history"><summary>Журнал станции</summary><small>Последние 24 события на ESP32. Без записи звука, текста запросов и ответов.</small>
 <div class="row"><button id="reloadLog" class="alt">Обновить</button><button id="clearLog" class="alt">Очистить</button></div><ol id="log"></ol></details>
+<section id="vpn">
+<div class="row"><h2>VPN для OpenAI</h2><span id="vpnState" class="state"></span></div>
+<p id="vpnSummary"></p>
+<form id="vpnForm" autocomplete="off">
+<label>Ссылка на подписку WireGuard<input type="password" id="vpnURL" maxlength="2048" spellcheck="false" placeholder="https://… или wireguard://…" autocomplete="off"></label>
+<button id="vpnLoad">Загрузить</button></form>
+<label><small>Или выберите файл WireGuard (.conf, до 2 КБ)</small><input id="vpnFile" type="file" accept=".conf"></label>
+<small>Плата читает HTTPS-подписки с одним профилем WireGuard, включая Base64. Для VLESS и Reality нужен другой профиль. Ссылка и ключи хранятся зашифрованными на ESP32.</small>
+<div id="vpnActions" class="row">
+<button type="button" id="vpnStart">Подключить</button>
+<button type="button" id="vpnRefresh" class="alt">Обновить</button>
+<button type="button" id="vpnStop" class="alt">Отключить</button>
+<button type="button" id="vpnForget" class="alt">Удалить</button></div>
+<p id="vpnNote" role="status"></p>
+<small>Только HTTPS-запросы платы к OpenAI. При потере туннеля они блокируются. DNS, сайт, Алиса, музыка и звук остаются в обычной сети.</small>
+</section>
 <section><h2>Wi-Fi</h2><p id="network">Читаю настройки…</p>
 <div class="row"><button data-op="scan" id="scan" class="alt">Найти сети</button><span>2,4 ГГц</span></div>
 <label>Найденные сети<select id="list"><option>Можно ввести имя вручную</option></select></label>
@@ -161,7 +177,40 @@ async function signInReturn(){
 }
 const save=document.createElement('button');save.textContent='Сохранить';$('keys').append(save);
 let networks='',peers='';
+function vpnStatus(d){
+ const on=d.vpnState!=='off',locked=d.busy||location.protocol!=='https:';
+ $('vpnState').textContent=d.vpnState==='up'?'WireGuard подключён':on?'Прямые запросы заблокированы':'Выключен';
+ $('vpnSummary').textContent=d.vpnProfileSaved?'Профиль WireGuard сохранён.':d.vpnSource?'Ссылка сохранена. Профиль ещё не загружен.':'Добавьте ссылку и загрузите профиль.';
+ $('vpnNote').textContent=location.protocol!=='https:'?'Для настройки нужен HTTPS.':d.vpnNote||'';
+ $('vpnFile').disabled=$('vpnLoad').disabled=$('vpnURL').disabled=on||locked;
+ $('vpnRefresh').disabled=locked||on||!d.vpnSource;
+ $('vpnStart').disabled=locked||!d.vpnProfileSaved||on;
+ $('vpnStop').disabled=locked||!on;
+ $('vpnForget').disabled=locked||(!d.vpnProfileSaved&&!d.vpnSource);
+}
+async function vpnDo(action,source){
+ if(await send({op:'vpn',action,source})){
+   if(source||action==='forget')$('vpnURL').value='';
+   $('vpnNote').textContent='Проверяю настройки…'
+ }
+}
+$('vpnForm').onsubmit=e=>{e.preventDefault();const v=$('vpnURL').value.trim();if(v)vpnDo('import',v);else $('vpnNote').textContent='Вставьте ссылку в поле.'};
+$('vpnFile').onchange=async e=>{
+ const f=e.target.files[0];e.target.value='';
+ if(!f)return;
+ if(f.size>2048||!f.size){$('vpnNote').textContent='Ожидается профиль до 2 КБ.';return}
+ try{
+   const raw=await f.text();
+   if(!raw.includes('[Interface]'))throw Error();
+   await vpnDo('import',raw)
+ }catch{$('vpnNote').textContent='Не удалось прочитать файл WireGuard.'}
+};
+$('vpnRefresh').onclick=()=>vpnDo('import');
+$('vpnStart').onclick=()=>vpnDo('connect');
+$('vpnStop').onclick=()=>vpnDo('off');
+$('vpnForget').onclick=()=>{if(confirm('Отключить VPN и удалить ссылку и профиль с ESP32?'))vpnDo('forget')};
 function render(d){
+ vpnStatus(d);
  if(d.ip && $('lan').dataset.ip!==d.ip){
    $('lan').dataset.ip=d.ip;$('lan').textContent='Сайт ESP32 в Wi-Fi · ';
    const a=document.createElement('a');a.href='https://'+d.ip+'/';a.textContent=a.href;$('lan').append(a)

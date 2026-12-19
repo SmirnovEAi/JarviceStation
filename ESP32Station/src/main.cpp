@@ -33,7 +33,9 @@ const char *fields[]={"speech","music","ALICE_FOLDER_ID","ALICE_API_KEY","OPENAI
 void progress(const String& s){
   xSemaphoreTake(guard,portMAX_DELAY);result=s;xSemaphoreGive(guard);
 }
+#include "tunnel.h"
 #include "webclient.h"
+#include "station_vpn.h"
 #include "links.h"
 #include "audio.h"
 #include "chatgpt.h"
@@ -48,7 +50,7 @@ void commandsTask(void*) {
     xSemaphoreGive(guard);
     String answer;
     sent=false;lastKind=events::Unknown;
-    if(text[0]>=3 && text[0]<=7)portal::pauseTLS();
+    if(text[0]>=3 && text[0]<=tunnel::importOp)portal::pauseTLS();
     if(text[0]=='\x03'){
       lastKind=events::ChatLogin;
       answer=chat::exchange(text.substring(1));sent=!answer.length();
@@ -64,16 +66,20 @@ void commandsTask(void*) {
       lastKind=events::Config;answer=services::yandex(text.substring(1),sent);
     }else if(text[0]=='\x07'){
       lastKind=events::MusicCheck;answer=services::checkMusic(sent);
+    }else if(text[0]>=tunnel::importOp && text[0]<=tunnel::bootOp){
+      lastKind=events::Vpn;answer=tunnel::action(text,sent);
+      if(text.length())mbedtls_platform_zeroize(text.begin(),text.length());
     }else answer=executeCommand(text);
     portal::resumeTLS();
     xSemaphoreTake(guard,portMAX_DELAY);
     result=cancelled?String("Остановлено."):answer;
     if(lastKind==events::ChatCheck||lastKind==events::Assistant)checkedPlan=sent?1:-1;
     if(lastKind==events::ChatLogout||lastKind==events::ChatLogin)checkedPlan=0;
+    if(lastKind==events::Vpn)tunnel::note=result;
     if(lastKind==events::MusicCheck)checkedMusic=sent?1:-1;
     if(lastKind!=events::Unknown){
       auto phase=cancelled?events::Failed:sent?events::Done:events::Started;
-      if(!sent && (lastKind==events::MusicCheck||lastKind==events::ChatCheck||lastKind==events::ChatLogin||lastKind==events::ChatLogout||lastKind==events::Assistant||lastKind==events::Alice))phase=events::Failed;
+      if(!sent && (lastKind==events::MusicCheck||lastKind==events::ChatCheck||lastKind==events::ChatLogin||lastKind==events::ChatLogout||lastKind==events::Assistant||lastKind==events::Alice||lastKind==events::Vpn))phase=events::Failed;
       events::add(lastKind,phase);events::save();
     }
     completion=millis();busy=false;
@@ -112,6 +118,17 @@ String handle(JsonDocument& d){
     if(!worker)return "Не удалось запустить задачу команд.";
     if(uint8_t(text[0])<32)return "Проверьте команду.";
     launch(text);
+  }else if(op=="vpn"){
+    if(!worker || busy || wifiSetup::until || wifiSetup::scanning)return "Плата занята.";
+    if(d["action"]=="off")launch(String(tunnel::offOp));
+    else if(d["action"]=="forget")launch(String(tunnel::forgetOp));
+    else if(WiFi.status()!=WL_CONNECTED || time(nullptr)<1700000000)return "Проверьте Wi-Fi и время.";
+    else if(d["action"]=="connect")launch(String(tunnel::connectOp));
+    else if(d["action"]=="import"){
+      String input=d["source"]|"";input.trim();
+      if(input.length()>subscription::maxProfile)return "Слишком длинная ссылка или профиль.";
+      launch(String(tunnel::importOp)+input);
+    }else return "Неизвестное действие VPN.";
   }else if(op=="musicCheck"){
     if(busy||!worker||wifiSetup::until||wifiSetup::scanning)return "Плата занята.";
     launch(String(char(7)));
@@ -182,12 +199,13 @@ String handle(JsonDocument& d){
   }else if(op!="status")return "Неизвестная операция.";
   return "";
 }
-String control(const char* input){
+String control(const char* input,bool secure=true){
   size_t capacity=strstr(input,"\"peers\"")?10000:6500;
   if(strstr(input,"\"op\":\"node\"") || strstr(input,"\"op\": \"node\""))
     capacity=std::max(size_t(2304),strlen(input)+1450);
   DynamicJsonDocument d(capacity);
   if(deserializeJson(d,input))return R"({"ok":false,"message":"Проверьте JSON."})";
+  if(!secure && d["op"]=="vpn")return R"({"ok":false,"message":"Откройте сайт платы по HTTPS."})";
   if(xSemaphoreTake(guard,pdMS_TO_TICKS(2500))!=pdTRUE)return R"({"ok":false,"message":"Плата занята."})";
   if(d["op"]=="yandexStart"){
     String id=prefs::get("YANDEX_CLIENT_ID");d.clear();d["ok"]=bool(id.length());
@@ -228,7 +246,7 @@ String control(const char* input){
     d["result"]=result.c_str();d["bt"]=btStatus.c_str();
     auto devices=d.createNestedArray("devices");
     if(btList.length()) { DynamicJsonDocument list(2200); if(!deserializeJson(list,btList))devices.set(list.as<JsonArray>()); }
-    wifiSetup::status(d);
+    wifiSetup::status(d);tunnel::status(d);
     auto keys=d.createNestedArray("services");
     for(auto k:fields)if(prefs::values[k].is<const char*>() && strlen(prefs::values[k]))keys.add(k);
   }
@@ -280,6 +298,18 @@ void loop(){
   if(!busy && completion && millis()-completion>180000){result="Готов к командам.";completion=0;}
   if(!busy && chat::pending.state.length() && millis()-chat::pending.started>=300000)chat::pending=chat::Attempt();
   wifiSetup::tick();
+  static uint32_t lastCheck=0,lastAttempt=0;
+  uint32_t now=millis();
+  if(!busy && worker && !wifiSetup::until && !wifiSetup::scanning && tunnel::enabled() && now-lastCheck>=2500){
+    lastCheck=now;
+    if(WiFi.status()!=WL_CONNECTED){tunnel::ready=false;lastAttempt=0;}
+    else if(time(nullptr)>1700000000){
+      if(tunnel::ready && !tunnel::up()){tunnel::ready=false;lastAttempt=0;}
+      if(!tunnel::ready && (!lastAttempt||now-lastAttempt>120000)){
+        lastAttempt=now;launch(String(tunnel::bootOp));
+      }
+    }
+  }
   bool down=digitalRead(9)==LOW;
   if(down && !pushed && !busy && worker && !wifiSetup::until)launch("\x01");
   if(!busy && worker && !wifiSetup::until && !wifiSetup::scanning && links::prepare())launch("\x02");
