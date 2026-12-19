@@ -1,4 +1,5 @@
 import base64
+import csv
 import subprocess
 import tempfile
 import unittest
@@ -22,6 +23,7 @@ class VpnProfile(unittest.TestCase):
         panel = page[page.index("let vpnSet="):page.index("$('vpnForm').onsubmit")]
         script = """
 const assert = require('node:assert/strict');
+let waitingUntil=0;
 const location = {protocol: 'https:'};
 class Element {
   constructor(){this.children=[];this.value=''}
@@ -40,7 +42,7 @@ const status={vpnState:'off',busy:false,vpnCountries:'',vpnRegion:'',vpnActive:-
 vpnStatus(status);
 const region=$('vpnRegion');
 assert(region.disabled && $('vpnPing').disabled && $('vpnStart').disabled);
-Object.assign(status,{vpnCountries:'NLDEDEXX',vpnProfileSaved:true,vpnPing:[2,-1,10,30]});
+Object.assign(status,{vpnCountries:'NLDEDEXX',vpnKinds:'WWVW',vpnProfileSaved:true,vpnPing:[2,-1,10,30]});
 vpnStatus(status);
 assert.deepEqual(region.children.map(c=>c.value).sort(),['','DE','NL','XX']);
 region.value='DE';region.onchange();vpnStatus(status);
@@ -51,7 +53,9 @@ assert.equal($('vpnNodes').children[1].children[1].textContent,'Нет отве�
 $('vpnPing').onclick();
 assert.equal(sent.action,'ping');assert.equal(sent.country,'DE');
 Object.assign(status,{vpnState:'up',vpnActive:2,vpnRegion:'DE'});
-vpnStatus(status);assert(labels()[0].includes('подключён'));
+vpnStatus(status);assert(labels()[0].includes('выбран'));
+assert(labels()[0].includes('VLESS') && labels()[1].includes('WireGuard'));
+assert($('vpnState').textContent.includes('VLESS'));
 assert(!region.disabled);
 region.value='NL';region.onchange();vpnStatus(status);
 assert.equal(labels().length,1);
@@ -62,6 +66,43 @@ vpnStatus({...status,busy:true});
 assert(region.disabled && $('vpnPing').disabled && $('vpnStart').disabled);
 """
         subprocess.run(['node', '-e', script], check=True)
+
+    def test_c3_partition_migration(self):
+        station = ROOT / "ESP32Station"
+        self.assertIn("board_build.partitions = station.csv", (station / "platformio.ini").read_text())
+        with (station / "station.csv").open(newline="") as file:
+            rows = [tuple(c.strip() for c in row) for row in csv.reader(file)
+                    if row and not row[0].startswith("#")]
+        parts = [(name, kind, subtype, int(off, 0), int(size, 0))
+                 for name, kind, subtype, off, size, flags in rows]
+        self.assertEqual(parts, [
+            ("nvs", "data", "nvs", 0x9000, 0x5000),
+            ("otadata", "data", "ota", 0xE000, 0x2000),
+            ("app0", "app", "ota_0", 0x10000, 0x280000),
+            ("spiffs", "data", "spiffs", 0x290000, 0x160000),
+            ("coredump", "data", "coredump", 0x3F0000, 0x10000),
+        ])
+        for part, following in zip(parts, parts[1:]):
+            self.assertEqual(part[3] + part[4], following[3])
+        self.assertEqual(parts[-1][3] + parts[-1][4], 4 * 1024 * 1024)
+
+    def test_vless_fail_closed_and_test_isolation(self):
+        station = ROOT / "ESP32Station/src"
+        transport = (station / "vless_tls.h").read_text()
+        self.assertIn("MBEDTLS_SSL_VERIFY_REQUIRED", transport)
+        self.assertIn("mbedtls_ssl_set_hostname(&inner,target)", transport)
+        self.assertIn("cfg.common_name=p.serverName", transport)
+        self.assertNotIn("skip_common_name", transport)
+        self.assertNotIn("origin.test", transport)
+        self.assertNotIn("esp_crt_bundle_set(", transport)
+        web = (station / "webclient.h").read_text()
+        branch = web.split("if(protectedURL && tunnel::enabled() && tunnel::proxyMode){", 1)[1]
+        branch = branch.split("esp_http_client_config_t", 1)[0]
+        self.assertNotIn("esp_http_client_open", branch)
+        self.assertIn("tunnel::ready=false", branch)
+        self.assertIn("return false;", branch)
+        self.assertIn("if(protectedURL)portal::pauseTLS();", web)
+        self.assertIn("if(proxyMode)return false;", (station / "tunnel.h").read_text())
 
     def test_status_has_no_key_fields(self):
         station = ROOT / 'ESP32Station/src'

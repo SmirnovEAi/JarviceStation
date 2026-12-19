@@ -34,6 +34,7 @@ def build(profile):
             root.mkdir()
             shutil.copy(source / "platformio.ini", root)
             shutil.copy(source / "pack_page.py", root)
+            shutil.copy(source / "station.csv", root)
             for directory in ("src", "include"):
                 target = root / directory
                 target.mkdir()

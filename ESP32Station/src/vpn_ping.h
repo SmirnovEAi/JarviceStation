@@ -22,10 +22,13 @@ struct Sealed {
   subscription::Profile data;
   uint8_t tag[16];
   ~Sealed(){mbedtls_platform_zeroize(this,sizeof(*this));}
-  bool crypt(bool b,unsigned i,bool write){
+  bool crypt(bool b,unsigned i,bool write,bool legacy=false){
     char context[48];
-    snprintf(context,sizeof(context),"JarviceStation/WG/v1/%u/%u",unsigned(b),i);
-    return prefs::crypt((uint8_t*)this,sizeof(data),context,write);
+    snprintf(context,sizeof(context),legacy?"JarviceStation/WG/v1/%u/%u":"JarviceStation/VPN/v2/%u/%u",unsigned(b),i);
+    size_t len=legacy?sizeof(subscription::WireGuardProfile):sizeof(data);
+    bool ok=prefs::crypt((uint8_t*)this,len,context,write);
+    if(legacy)memset((uint8_t*)&data+len,0,sizeof(data)-len);
+    return ok;
   }
   bool load(unsigned i){
     if(i>=nodes())return false;
@@ -34,10 +37,15 @@ struct Sealed {
       return i==0 && old.length() && subscription::parse(old.begin(),data);
     }
     File f=LittleFS.open(bankFile(bank()),"r");
-    return f && f.seek(i*sizeof(*this)) && f.read((uint8_t*)this,sizeof(*this))==sizeof(*this) && crypt(bank(),i,false);
+    if(!f)return false;
+    bool legacy=!has("vpnKinds");
+    size_t record=legacy?sizeof(subscription::WireGuardProfile)+28:sizeof(*this);
+    return f.size()==record*nodes() && f.seek(i*record) &&
+      f.read((uint8_t*)this,record)==record && crypt(bank(),i,false,legacy);
   }
 };
-static_assert(sizeof(Sealed)==sizeof(subscription::Profile)+28,"WireGuard record layout");
+static_assert(sizeof(subscription::WireGuardProfile)==286,"Original WireGuard layout");
+static_assert(sizeof(Sealed)==sizeof(subscription::Profile)+28,"VPN record layout");
 bool writeNode(File& file,unsigned i,const subscription::Profile& p){
   Sealed r;
   esp_fill_random(r.nonce,12);r.data=p;

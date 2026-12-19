@@ -122,16 +122,18 @@ String handle(JsonDocument& d){
     if(!worker || busy || wifiSetup::until || wifiSetup::scanning)return "Плата занята.";
     if(d["action"]=="off")launch(String(tunnel::offOp));
     else if(d["action"]=="forget")launch(String(tunnel::forgetOp));
-    else if(WiFi.status()!=WL_CONNECTED || time(nullptr)<1700000000)return "Проверьте Wi-Fi и время.";
     else if(d["action"]=="connect" || d["action"]=="ping"){
+      if(WiFi.status()!=WL_CONNECTED || time(nullptr)<1700000000)return "Проверьте Wi-Fi и время.";
       bool ping=d["action"]=="ping";
       String region=d["country"]|tunnel::region();
-      if(!tunnel::nodes())return "Сначала загрузите список WireGuard.";
+      if(!tunnel::nodes())return "Сначала загрузите список VPN.";
       if(!subscription::includes(tunnel::locations(),region.c_str()))return "Проверьте страну VPN.";
       launch(String(ping?tunnel::pingOp:tunnel::connectOp)+region);
     }
     else if(d["action"]=="import"){
       String input=d["source"]|"";input.trim();
+      if((!input.length()||input.startsWith("https://")) &&
+         (WiFi.status()!=WL_CONNECTED || time(nullptr)<1700000000))return "Для загрузки подписки нужны Wi-Fi и точное время.";
       if(input.length()>subscription::maxManual)return "Слишком длинная ссылка или профиль.";
       launch(String(tunnel::importOp)+input);
     }else return "Неизвестное действие VPN.";

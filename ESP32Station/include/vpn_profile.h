@@ -7,9 +7,15 @@
 
 namespace subscription {
 constexpr size_t maxSource=1024, maxProfile=2048, maxManual=4800, maxDownload=24576;
-struct Profile {
+struct WireGuardProfile {
   char local[16]={},host[128]={},secret[45]={},peer[45]={},psk[45]={};
   uint16_t port=0,keep=25,mtu=1280;
+};
+// The encrypted v1 records end after WireGuardProfile. The extension is v2.
+struct Profile : WireGuardProfile {
+  char serverName[128]={};
+  uint8_t uuid[16]={};
+  bool vless()const{return serverName[0]!=0;}
 };
 inline bool number(const char *s,unsigned lo,unsigned hi){
   if(!*s || strlen(s)>5 || strspn(s,"0123456789")!=strlen(s))return false;

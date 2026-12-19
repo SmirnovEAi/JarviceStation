@@ -12,6 +12,11 @@ sub::ReadResult check(string input){
   return sub::catalog(buffer.data(),[](unsigned i,const sub::Profile& p,const char* cc){
     assert(i==codes.size()/2 && sub::code(cc));
     codes+=cc;
+    if(p.vless()){
+      assert(p.port==443 && string(p.host)=="test.example" && string(p.serverName)=="edge.example");
+      assert(p.uuid[0]==0x01 && p.uuid[15]==0xef);
+      return true;
+    }
     assert(p.port==51820 && string(p.host)=="test.example" && string(p.local)=="10.0.0.2");
     return true;
   });
@@ -33,10 +38,47 @@ void ranking(){
   assert(!sub::accepts("NLDEDEXX","DE",0) && sub::accepts("NLDEDEXX","DE",1));
   assert(sub::accepts("NLDEDEXX","",3) && !sub::accepts("NLDEDEXX","",4));
 }
+void checkVless(const string &wg){
+  const string uri="vless://01234567-89ab-cdef-0123-456789abcdef@test.example:443?";
+  const string spec="security=tls&encryption=none&type=tcp&sni=edge.example";
+  const string line=uri+spec;
+  assert(check(line+"#DE\n"+wg+"#NL\n"+line+"#FI")==sub::Parsed && codes=="DENLFI");
+  assert(check(uri+"type=raw&security=tls&sni=edge.example#🇫🇷")==sub::Parsed && codes=="FR");
+  assert(check(line+"&flow=xtls-rprx-vision")==sub::Unsupported);
+  assert(check(line+"&allowInsecure=1")==sub::Unsupported);
+  assert(check(line+"&security=none")==sub::Unsupported);
+  assert(check(line+"&alpn=h2")==sub::Unsupported);
+  assert(check(uri+"type=ws&security=tls")==sub::Unsupported);
+  assert(check(uri+"security=reality&pbk=fixture")==sub::Unsupported);
+  assert(check(uri+"type=tcp")==sub::Unsupported);
+  assert(check(uri+"security=none")==sub::Unsupported);
+  assert(check(uri+"security=tls&sni=x%00")==sub::Unsupported);
+  assert(check("vless://bad@test.example:443?security=tls")==sub::Unsupported);
+  uint8_t id[16]={},buf[80]={};
+  assert(!vless::uuid("01234567-89ab-cdef-0123-456789abcdeX",id));
+  assert(vless::uuid("0123456789abcdef0123456789abcdef",id));
+  assert(!vless::request(buf,24,id,"origin.test"));
+  assert(vless::request(buf,sizeof(buf),id,"origin.test")==34);
+  assert(buf[0]==0&&memcmp(id,buf+1,16)==0);
+  const uint8_t ext[]={0,1,1,187,2,11};
+  assert(!memcmp(ext,buf+17,sizeof(ext)) && !memcmp(buf+23,"origin.test",11));
+  vless::Reply a,b,c;
+  assert(!a.accept(1));
+  assert(b.accept(0)&&b.accept(0)&&b.done()&&!b.accept(1));
+  assert(c.accept(0)&&c.accept(2)&&c.accept('x')&&!c.done()&&c.accept('y')&&c.done());
+  vless::Report stats;
+  string mixed=uri+"security=reality\n"+line+"\n"+uri+"type=ws&security=tls";
+  auto kind=sub::catalog(&mixed[0],[](unsigned i,const sub::Profile& p,const char*){
+    return i==0 && p.vless();
+  },&stats);
+  assert(kind==sub::Parsed&&stats.n[vless::Reality]==1&&stats.n[vless::Transport]==1);
+  assert(stats.skipped()==2&&stats.n[vless::Compatible]==1);
+}
 int main(){
   string a=string(42,'B')+"A=",b=string(42,'C')+"A=";
   string line="wireguard://"+a+"@test.example:51820?publickey="+b+"&address=10.0.0.2%2F32";
   string conf="[Interface]\r\nAddress = 10.0.0.2/32\r\nPrivateKey="+a+"\n[Peer]\nEndpoint=test.example:51820\nPublicKey="+b+"\nAllowedIPs=0.0.0.0/0, ::/0\n";
+  checkVless(line);
   assert(check(line)==sub::Parsed);
   string encoded;
   std::getline(std::cin,encoded);

@@ -17,6 +17,8 @@ uint8_t index= WIREGUARDIF_INVALID_INDEX;
 bool installed=false;
 std::atomic<bool> ready(false);
 uint32_t stationIP=0;
+uint32_t proxyIP=0; // worker writes while busy, loop reads only while idle
+std::atomic<bool> proxyMode(false);
 std::atomic<int> connectedNode(-1);
 uint32_t lastAttempt=0;
 bool enabled(){return prefs::values["vpnOn"]==true;}
@@ -76,10 +78,10 @@ bool invoke(Operation op,const subscription::Profile *p=nullptr,uint32_t ip=0,ui
   mbedtls_platform_zeroize(call.psk,sizeof(call.psk));return ok;
 }
 bool up(){
-  return stationIP && stationIP==uint32_t(WiFi.localIP()) && WiFi.status()==WL_CONNECTED && invoke(Check);
+  return stationIP && stationIP==uint32_t(WiFi.localIP()) && WiFi.status()==WL_CONNECTED && (proxyMode ? proxyIP!=0 : invoke(Check));
 }
 void stop(){
-  ready=false;connectedNode=-1;stationIP=0;invoke(Remove);
+  ready=false;connectedNode=-1;proxyIP=stationIP=0;proxyMode=false;invoke(Remove);
 }
 bool dial(const subscription::Profile& p,uint32_t remote,uint32_t timeout){
   stop();
@@ -102,6 +104,7 @@ bool dial(const subscription::Profile& p,uint32_t remote,uint32_t timeout){
 bool binding=false,bound=false;
 bool protect(const String& url){
   if(!enabled()||!subscription::route(url.c_str()))return true;
+  if(proxyMode)return false;
   ready=up();
   if(!ready)return false;
   bound=false;binding=true;return true;

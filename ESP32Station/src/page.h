@@ -54,10 +54,10 @@ nav{margin-top:16px}nav a{padding:6px 10px;background:#dbe8df;border-radius:9px;
 <div class="row"><h2>VPN для OpenAI</h2><span id="vpnState" class="state"></span></div>
 <p id="vpnSummary"></p>
 <form id="vpnForm" autocomplete="off">
-<label>Ссылка на подписку WireGuard<input type="password" id="vpnURL" maxlength="2048" spellcheck="false" placeholder="https://… или wireguard://…" autocomplete="off"></label>
+<label>Подписка HTTPS или ссылка на сервер<input type="password" id="vpnURL" maxlength="2048" spellcheck="false" placeholder="https://…    vless://…    wireguard://…" autocomplete="off"></label>
 <button id="vpnLoad">Загрузить</button></form>
 <label><small>Или выберите профиль .conf или список .txt до 4800 байт</small><input id="vpnFile" type="file" accept=".conf,.txt"></label>
-<small>До 32 узлов WireGuard из HTTPS-подписки, списка ссылок или Base64. VLESS и Reality не поддерживаются. Ссылка и ключи хранятся на ESP32 в зашифрованном виде.</small>
+<small>До 32 серверов WireGuard и VLESS через TCP + TLS. Поддерживаются списки ссылок и Base64. Для VLESS нужен UUID и проверяемый сертификат. REALITY, Vision, WebSocket и gRPC не поддерживаются. Ссылки и ключи зашифрованы на ESP32.</small>
 <div id="vpnPick"><label>Страна сервера<select id="vpnRegion" disabled><option value="">Автоматически · все страны</option></select></label>
 <small id="vpnHint">ESP32 выбирает сервер с наименьшей задержкой в выбранной стране.</small>
 <ul id="vpnNodes" hidden></ul>
@@ -69,7 +69,7 @@ nav{margin-top:16px}nav a{padding:6px 10px;background:#dbe8df;border-radius:9px;
 <button type="button" id="vpnStop" class="alt">Отключить</button>
 <button type="button" id="vpnForget" class="alt">Удалить</button></div>
 <p id="vpnNote" role="status"></p>
-<small>Только HTTPS-запросы платы к OpenAI. При потере туннеля они блокируются. DNS, сайт, Алиса, музыка и звук остаются в обычной сети.</small>
+<small>Только HTTPS-запросы платы к OpenAI. VLESS создаёт соединение на каждый запрос. При включённом VPN запросы без него блокируются. DNS, сайт, Алиса, музыка и звук остаются в обычной сети.</small>
 </section>
 <section><h2>Wi-Fi</h2><p id="network">Читаю настройки…</p>
 <div class="row"><button data-op="scan" id="scan" class="alt">Найти сети</button><span>2,4 ГГц</span></div>
@@ -195,9 +195,11 @@ function countryName(code){
 function vpnStatus(d){
  lastVpn=d;
  const on=d.vpnState!=='off',locked=d.busy||location.protocol!=='https:';
- $('vpnState').textContent=d.vpnState==='up'?'WireGuard подключён':on?'Прямые запросы заблокированы':'Выключен';
+ const protocols=d.vpnKinds||'';
+ const kind=i=>protocols[i]==='V'?'VLESS':'WireGuard';
+ $('vpnState').textContent=d.vpnState==='up'?(protocols[d.vpnActive]==='V'?'VLESS · сервер проверен':'WireGuard подключён'):on?'Прямые запросы заблокированы':'Выключен';
  const codes=d.vpnCountries||'',select=$('vpnRegion');
- const rows=(codes.match(/../g)||[]).map((code,i)=>({i,code,ms:(d.vpnPing||[])[i]||0}));
+ const rows=(codes.match(/../g)||[]).map((code,i)=>({i,code,kind:kind(i),ms:(d.vpnPing||[])[i]||0}));
  const changed=vpnSet!==codes||vpnRegion!==d.vpnRegion;
  if(changed){
    vpnSet=codes;vpnRegion=d.vpnRegion;
@@ -214,7 +216,7 @@ function vpnStatus(d){
    $('vpnNodes').replaceChildren();
    for(const n of visible.sort((a,b)=>(a.ms>0?a.ms:65535)-(b.ms>0?b.ms:65535)||a.i-b.i)){
      const li=document.createElement('li'),label=document.createElement(n.i===d.vpnActive?'strong':'span'),ms=document.createElement('span');
-     label.textContent=countryName(n.code)+' · №'+(n.i+1)+(n.i===d.vpnActive?' · подключён':'');
+     label.textContent=countryName(n.code)+' · '+n.kind+' · №'+(n.i+1)+(n.i===d.vpnActive?(n.kind==='VLESS'?' · выбран':' · подключён'):'');
      ms.textContent=n.ms>0?n.ms+' мс':n.ms<0?'Нет ответа':'—';
      li.append(label,ms);$('vpnNodes').append(li)
    }
@@ -228,8 +230,8 @@ function vpnStatus(d){
  const preview=on&&select.value!==vpnRegion;
  $('vpnHint').textContent=preview?
    (active?'Подключён сервер №'+(active.i+1)+' · '+countryName(active.code)+'. ':'')+'Для смены страны нажмите «Подключить самый быстрый». Пинг не переключает VPN.':
-   rows.length?'При подключении ESP32 повторит пинг и проверит WireGuard. Узлы без ответа на пинг проверяются последними.':'Сначала загрузите список. Плата выберет самый быстрый сервер среди доступных стран.';
- $('vpnSummary').textContent=d.vpnProfileSaved?'Серверов WireGuard на плате — '+rows.length+'.':d.vpnSource?'Ссылка сохранена. Профиль ещё не загружен.':'Добавьте ссылку и загрузите профиль.';
+   rows.length?'ESP32 повторит пинг и проверит соединение. Для VLESS проверяются оба сертификата TLS. Узлы без ответа на пинг проверяются последними.':'Сначала загрузите список. Плата выберет самый быстрый сервер среди доступных стран.';
+ $('vpnSummary').textContent=d.vpnProfileSaved?'Серверов VPN на плате — '+rows.length+'.':d.vpnSource?'Ссылка сохранена. Профиль ещё не загружен.':'Добавьте ссылку и загрузите профиль.';
  $('vpnNote').textContent=location.protocol!=='https:'?'Для настройки нужен HTTPS.':vpnPending&&d.busy?d.result:d.vpnNote||'';
  $('vpnFile').disabled=$('vpnLoad').disabled=$('vpnURL').disabled=on||locked;
  $('vpnRefresh').disabled=locked||on||!d.vpnSource;
@@ -245,6 +247,7 @@ $('vpnCancel').onclick=()=>send({op:'stop'});
 async function vpnDo(action,source){
  const country=$('vpnRegion').value;
  vpnPending=action==='ping'||action==='connect';
+ if(action==='import'||action==='connect')waitingUntil=Date.now()+25000;
  if(await send({op:'vpn',action,source,country})){
    if(source||action==='forget')$('vpnURL').value='';
    $('vpnNote').textContent='Проверяю настройки…'
@@ -261,7 +264,7 @@ $('vpnFile').onchange=async e=>{
    const raw=await f.text();
    if(/^https?:/i.test(raw.trim()))throw Error();
    await vpnDo('import',raw)
- }catch{$('vpnNote').textContent='Не удалось прочитать файл WireGuard.'}
+ }catch{$('vpnNote').textContent='Не удалось прочитать файл VPN.'}
 };
 $('vpnRefresh').onclick=()=>vpnDo('import');
 $('vpnStart').onclick=()=>vpnDo('connect');

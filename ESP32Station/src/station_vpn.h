@@ -3,7 +3,7 @@
 namespace tunnel {
 String note;
 constexpr char importOp=8,connectOp=9,offOp=10,forgetOp=11,bootOp=12,pingOp=13;
-bool commit(const char *url,const char *codes,bool on,const char *filter=nullptr){
+bool commit(const char *url,const char *codes,bool on,const char *filter=nullptr,const char *kinds=""){
   xSemaphoreTake(guard,portMAX_DELAY);
   DynamicJsonDocument next(8500);
   bool oldBank=bank();
@@ -11,7 +11,7 @@ bool commit(const char *url,const char *codes,bool on,const char *filter=nullptr
   if(ok){
     if(url)next["vpnURL"]=String(url);
     if(codes){
-      next["vpnProfile"]="";next["vpnCodes"]=String(codes);next["vpnBank"]=!oldBank;
+      next["vpnProfile"]="";next["vpnKinds"]=String(kinds);next["vpnCodes"]=String(codes);next["vpnBank"]=!oldBank;
       if(!subscription::includes(codes,region()))next["vpnRegion"]="";
     }
     if(filter)next["vpnRegion"]=String(filter);
@@ -68,23 +68,33 @@ String load(String& value,bool& ok){
   if(!prefs::mounted)return saveError;
   File file=LittleFS.open(bankFile(!bank()),"w");
   if(!file)return saveError;
-  char codes[2*maxNodes+1]={};
+  char codes[2*maxNodes+1]={},kinds[maxNodes+1]={};
+  vless::Report report;
   auto status=subscription::catalog(link?(char*)buffer.get():value.begin(),
     [&](unsigned i,const Profile& p,const char* cc){
-      memcpy(codes+2*i,cc,2);return writeNode(file,i,p);
-    });
+      memcpy(codes+2*i,cc,2);kinds[i]=p.vless()?'V':'W';return writeNode(file,i,p);
+    },&report);
   file.close();buffer.reset();
   if(cancelled||status!=Parsed || !verifyBank(strlen(codes)/2)){
     LittleFS.remove(bankFile(!bank()));
-    if(status==Unsupported)return "Только Xray. Запросите у провайдера экспорт WireGuard.";
+    if(status==Unsupported||status==BadProfile){
+      if(report.n[vless::Reality])return "В подписке VLESS с REALITY. Нужен VLESS TCP + TLS без Vision или WireGuard.";
+      if(report.n[vless::Vision])return "VLESS с flow/Vision не поддерживается. Нужен TCP + TLS без flow.";
+      if(report.n[vless::Transport])return "Транспорт VLESS не поддерживается. Нужен TCP (raw) + TLS.";
+      if(report.n[vless::Security])return "Для VLESS обязателен TLS с проверкой сертификата.";
+      if(report.n[vless::Invalid])return "Проверьте UUID, адрес, порт и имя сервера TLS (SNI) в ссылке VLESS.";
+      if(status==Unsupported)return "Не найдено совместимых серверов. Нужны ссылки vless:// TCP + TLS или WireGuard.";
+    }
     if(status==WebPage)return "Сервер вернул страницу. Нужна прямая ссылка на профиль.";
-    if(status==TooMany)return "В списке больше 32 серверов WireGuard.";
+    if(status==TooMany)return "В списке больше 32 совместимых серверов VPN.";
     if(status==WriteError||status==Parsed)return saveError;
-    return "Нет совместимых серверов WireGuard IPv4.";
+    return "Нет подходящих серверов VLESS TCP + TLS или WireGuard IPv4.";
   }
-  ok=commit(link?value.c_str():"",codes,false);
+  ok=commit(link?value.c_str():"",codes,false,nullptr,kinds);
   if(!ok){LittleFS.remove(bankFile(!bank()));return saveError;}
-  return String("WireGuard · серверов сохранено — ")+nodes()+".";
+  String msg=String("Сохранено серверов VPN — ")+nodes()+".";
+  if(report.skipped())msg+=String(" Пропущено несовместимых VLESS — ")+report.skipped()+".";
+  return msg;
 }
 String fastest(const char *filter,bool probe,bool& ok){
   Sample all[maxNodes];
@@ -95,7 +105,7 @@ String fastest(const char *filter,bool probe,bool& ok){
   if(first<0)return "Нет доступных адресов. Проверьте DNS и страну.";
   if(probe){
     ok=true;
-    return all[first].received?"Пинг измерен. При подключении проверю серверы заново.":"Серверы не ответили на ICMP. При подключении проверю WireGuard.";
+    return all[first].received?"Пинг измерен. При подключении проверю серверы заново.":"Серверы не ответили на ICMP. При подключении проверю VPN.";
   }
   uint32_t tried=0;
   while(!cancelled){
@@ -104,15 +114,28 @@ String fastest(const char *filter,bool probe,bool& ok){
     tried|=1u<<i;
     Sealed node;
     if(!node.load(i))return "Не удалось прочитать профиль.";
-    progress(String("Проверяю WireGuard · сервер №")+(i+1));
-    if(dial(node.data,all[i].ip,nodes()==1?10500:4800)){
+    const bool proxy=node.data.vless();
+    const char *protocol=proxy?"VLESS":"WireGuard";
+    progress(String("Проверяю ")+protocol+" · сервер №"+(i+1));
+    bool verified=false;
+    if(proxy){
+      portal::pauseTLS();
+      std::unique_ptr<vless::Connection> test(new(std::nothrow) vless::Connection);
+      verified=test && test->connect(node.data,all[i].ip,"api.openai.com",true);
+      test.reset();
+      portal::resumeTLS();
+      if(verified){
+        proxyIP=all[i].ip;stationIP=WiFi.localIP();proxyMode=true;ready=true;
+      }
+    }else verified=dial(node.data,all[i].ip,nodes()==1?10500:4800);
+    if(verified){
       connectedNode=i;ok=true;
-      String info=String("WireGuard · сервер №")+(i+1);
+      String info=String(protocol)+" · сервер №"+(i+1);
       if(all[i].received)return info+" · "+all[i].score()+" мс.";
       return info+" · подключён без ответа ICMP.";
     }
   }
-  return "Серверы не подтвердили WireGuard. Прямые запросы OpenAI заблокированы.";
+  return "Не удалось подтвердить VPN. Прямые запросы OpenAI заблокированы.";
 }
 String action(String& value,bool& ok){
   char cmd=value[0];value.remove(0,1);
@@ -122,7 +145,7 @@ String action(String& value,bool& ok){
     if(!commit(del?"":nullptr,del?"":nullptr,false,del?"":nullptr))return saveError;
     stop();ok=true;return del?"Настройки VPN удалены.":"VPN выключен.";
   }
-  if(!nodes())return "Сначала загрузите список WireGuard.";
+  if(!nodes())return "Сначала загрузите список VPN.";
   bool probe=cmd==pingOp;
   char filter[3]={};
   const char* requested=cmd==bootOp?region():value.c_str();
@@ -141,6 +164,7 @@ void status(JsonDocument& d){
   d["vpnState"]=enabled()?(ready?"up":"blocked"):"off";
   d["vpnNote"]=note;
   d["vpnRegion"]=region();d["vpnCountries"]=locations();
+  d["vpnKinds"]=prefs::values["vpnKinds"]|"";
   d["vpnActive"]=ready?connectedNode.load():-1;
   auto list=d.createNestedArray("vpnPing");
   for(unsigned i=0;i<nodes();i++)list.add(pingMs[i]);

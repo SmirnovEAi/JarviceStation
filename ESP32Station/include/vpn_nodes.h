@@ -1,6 +1,7 @@
 #pragma once
 #include "vpn_profile.h"
 #include "commands.h"
+#include "vless.h"
 
 namespace subscription {
 constexpr unsigned maxNodes=32;
@@ -72,7 +73,7 @@ inline int nextBest(const Sample *all,unsigned count,uint32_t tried){
   return best;
 }
 enum ReadResult { Parsed,Empty,Unsupported,WebPage,TooMany,WriteError,BadProfile };
-template<class Store> ReadResult catalog(char* raw,Store save){
+template<class Store> ReadResult catalog(char* raw,Store save,vless::Report *report=nullptr){
   char* s=trim(raw);
   if(!*s)return Empty;
   if(*s=='<')return WebPage;
@@ -104,13 +105,18 @@ template<class Store> ReadResult catalog(char* raw,Store save){
       }
     }else{
       item=trim(strsep(&s,"\n"));
-      if(strncmp(item,"wireguard://",12) && strncmp(item,"wg://",5))continue;
+      if(strncmp(item,"wireguard://",12) && strncmp(item,"wg://",5) && strncmp(item,"vless://",8))continue;
       char *hash=strchr(item,'#');if(hash)label=hash+1;
     }
-    if(count>=maxNodes)return TooMany;
     char cc[3];country(label,cc);
     Profile p;
-    if(strlen(item)>maxProfile || !parse(item,p)){invalid=true;continue;}
+    if(strlen(item)>maxProfile){invalid=true;continue;}
+    if(!strncmp(item,"vless://",8)){
+      auto reason=vless::parse(item,p);
+      if(report)report->add(reason);
+      if(reason!=vless::Compatible)continue;
+    }else if(!parse(item,p)){invalid=true;continue;}
+    if(count>=maxNodes)return TooMany;
     if(!save(count,p,cc))return WriteError;
     count++;
   }

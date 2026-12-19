@@ -61,6 +61,7 @@ String assistant(const String& question,bool gpt) {
     String issue=chat::run(question,answer);
     if(issue.length())return issue;
   }else{
+    if(gpt)portal::pauseTLS();
     String token=get(gpt?"OPENAI_API_KEY":"ANTHROPIC_API_KEY");
     String model=get(gpt?"OPENAI_MODEL":"ANTHROPIC_MODEL");
     if(!token.length()||!model.length())return "Настройте вход и модель в разделе «Интеграции».";
