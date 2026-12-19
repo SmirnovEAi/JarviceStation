@@ -52,6 +52,13 @@ def build(profile):
             [sys.executable, "-m", "platformio", "run", "-e", profile, "-j", "3"], cwd=root, check=True
         )
 
+        if profile == "c3-station":
+            test = root / "alice_api_test"
+            json = root / ".pio/libdeps/c3-station/ArduinoJson/src"
+            subprocess.run(["c++", "-std=c++11", "-I", str(json), "-I", str(root / "include"),
+                            str(ROOT / "tests/alice_api.cpp"), "-o", str(test)], check=True)
+            subprocess.run([str(test)], check=True)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()

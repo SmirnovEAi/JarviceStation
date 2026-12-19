@@ -1,5 +1,6 @@
 #pragma once
 #include <mbedtls/md.h>
+#include "alice.h"
 using prefs::get;
 String recognize() {
   if(!get("speech").length())return "";
@@ -41,7 +42,7 @@ bool speak(const String& answer) {
     }
     if(end<=off)return false;
     String body="format=lpcm&sampleRateHertz=16000&lang=ru-RU&voice=alena&text="+encodeText(answer.substring(off,end));
-    Https http;
+    Https http;http.noLogging=true;
     if(!http.post("https://tts.api.cloud.yandex.net/speech/v1/tts:synthesize","Api-Key "+get("speech"),body,
        "application/x-www-form-urlencoded") || !audio::speech(http))return false;
     off=end;
@@ -50,14 +51,18 @@ bool speak(const String& answer) {
 }
 
 String assistant(const String& question,bool gpt) {
-  String token=get(gpt?"OPENAI_API_KEY":"ANTHROPIC_API_KEY");
-  String model=get(gpt?"OPENAI_MODEL":"ANTHROPIC_MODEL");
   String answer;
-  if(gpt && profile::connected){
+  if(gpt && alice::selected()){
+    lastKind=events::Alice;
+    String issue=alice::run(question,answer);
+    if(issue.length())return issue;
+  }else if(gpt && profile::connected){
     portal::CloudAccess lease;
     String issue=chat::run(question,answer);
     if(issue.length())return issue;
   }else{
+    String token=get(gpt?"OPENAI_API_KEY":"ANTHROPIC_API_KEY");
+    String model=get(gpt?"OPENAI_MODEL":"ANTHROPIC_MODEL");
     if(!token.length()||!model.length())return "Настройте вход и модель в разделе «Интеграции».";
     DynamicJsonDocument request(5200);
     request["model"]=model;
@@ -84,7 +89,12 @@ String assistant(const String& question,bool gpt) {
   if(!answer.length())return "Ответ без текста.";
   if(answer.length()>3500){unsigned cut=3500;while((uint8_t(answer[cut])&0xc0)==0x80)--cut;answer=answer.substring(0,cut)+"…";}
   sent=true;progress(answer);
-  if(gpt && !speak(answer))answer+="\nОзвучка недоступна. Проверьте ключ SpeechKit и сеть.";
+  if(gpt && !cancelled){
+    if(!get("speech").length())answer+="\nДля озвучки сохраните ключ SpeechKit.";
+    else if(!speak(answer)){
+      answer+="\nОзвучка недоступна. Проверьте ключ SpeechKit, платёжный аккаунт и сеть.";
+    }
+  }
   return answer;
 }
 

@@ -2,10 +2,10 @@
 // Store only bounded numerical event types. Never accept arbitrary log messages.
 namespace events {
 enum Event:uint8_t {Boot,Config,ChatImport,ChatLogin,ChatLogout,ChatRefresh,ChatCheck,
-  Voice,Assistant,PC,Audio,Home,TV,Spotify,YouTube,Claude,Check,Stop,Unknown,MusicCheck,Count};
+  Voice,Assistant,PC,Audio,Home,TV,Spotify,YouTube,Claude,Check,Stop,Unknown,MusicCheck,Alice,Count};
 static const char *const labels[]={"Запуск","Настройки сервисов","Перенос ChatGPT","Вход ChatGPT","Выход ChatGPT",
   "Обновление ChatGPT","Проверка ChatGPT","Голос","ДжарвисGPT","ПК / Codex","Аудио","Яндекс Дом","ТВ",
-  "Spotify","YouTube Music","Claude","Проверка связи","Стоп","Команда","Проверка Яндекс Музыки"};
+  "Spotify","YouTube Music","Claude","Проверка связи","Стоп","Команда","Проверка Яндекс Музыки","Алиса AI"};
 enum Phase:uint8_t {Started,Done,Failed};
 struct Entry {uint32_t epoch;uint8_t kind,phase;};
 constexpr unsigned limit=24;

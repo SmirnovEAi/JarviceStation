@@ -38,7 +38,7 @@ String encodeText(const String& text) {
 
 struct Https : Stream {
   esp_http_client_handle_t client=nullptr;
-  bool put=false;int code=0; String stamp,nonce,signature,googleKey;
+  bool put=false,noLogging=false;int code=0; String stamp,nonce,signature,googleKey;
   char buf[768]; int pos=0, last=0; size_t received=0;
   Https() {setTimeout(15000);}
   Https(const Https&)=delete;
@@ -55,6 +55,7 @@ struct Https : Stream {
     conf.timeout_ms=18000; conf.disable_auto_redirect=true; conf.buffer_size=2048;conf.buffer_size_tx=std::max(size_t(3072),size_t(auth.length()+560));
     client=esp_http_client_init(&conf);
     if(!client) return false;
+    if(noLogging && esp_http_client_set_header(client,"x-data-logging-enabled","false")!=ESP_OK)return false;
     if(signature.length()){
       esp_http_client_set_header(client,"X-Time",stamp.c_str());
       esp_http_client_set_header(client,"X-Nonce",nonce.c_str());

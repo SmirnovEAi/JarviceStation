@@ -18,12 +18,17 @@ nav{margin-top:16px}nav a{padding:6px 10px;background:#dbe8df;border-radius:9px;
 .state{font-weight:500;font-size:13px;color:#176958;margin-left:6px}
 #keys{display:grid;grid-template-columns:1fr;align-items:start}#keys details{margin:0;padding:12px;min-width:0}
 #keys summary,#how summary{font-size:16px}#keys label{display:block;margin-bottom:12px}
+.provider{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0;color:#425b52}
+.provider select{flex:1;min-width:148px;margin:0;font-weight:550;color:#116754}
 #keys>button{grid-column:1/-1}#keys details button{font-size:14px}
 #log{font-size:14px;padding-left:22px}#log li{padding:5px 0}#authMessage{margin-bottom:0}
 @media(min-width:680px){#keys{grid-template-columns:1fr 1fr}}
 </style></head><body><main><header><h1>Джарвис</h1><span id="badge">ESP32-C3</span></header>
 <div id="error" role="alert"></div>
-<section><h2>Команда</h2><form id="ask"><textarea id="cmd" rows="2" maxlength="1600" placeholder="Джарвис, проверка связи" required></textarea><button id="submit">Выполнить</button><button type="button" class="alt" data-op="stop">Стоп</button><button class="alt" type="button" id="test">Проверка связи</button></form>
+<section><h2>Команда</h2>
+<label class="provider">Кто отвечает на ДжарвисGPT
+<select id="provider" disabled><option value="alice">Алиса AI</option><option value="openai" selected>OpenAI</option></select></label>
+<form id="ask"><textarea id="cmd" rows="2" maxlength="1600" placeholder="ДжарвисGPT, сколько дней в году?" required></textarea><button id="submit">Выполнить</button><button type="button" class="alt" data-op="stop">Стоп</button><button class="alt" type="button" id="test">Проверка связи</button></form>
 <p id="result" role="status"></p><small>Джарвис · управление　 ДжарвисGPT · вопрос　 ДжарвисCode · ПК</small></section>
 <nav class="row"><a href="#integrations">Интеграции</a><a href="#connections">Подключения</a><a href="#history">Журнал</a></nav>
 <section id="integrations">
@@ -69,9 +74,10 @@ nav{margin-top:16px}nav a{padding:6px 10px;background:#dbe8df;border-radius:9px;
 </main>
 <script>
 const $=id=>document.getElementById(id);
-const fields={SPOTIFY_CLIENT_ID:'Spotify · Client ID',SPOTIFY_REFRESH_TOKEN:'Spotify · Refresh token',YANDEX_CLIENT_ID:'Яндекс · Client ID',YANDEX_CLIENT_SECRET:'Яндекс · Client Secret',PC_WOL_MAC_ADDR:'ПК · MAC-адрес',speech:'Яндекс SpeechKit · API-ключ',music:'Яндекс Музыка · OAuth',OPENAI_API_KEY:'OpenAI · API-ключ',OPENAI_MODEL:'OpenAI · модель',SMARTBOARD_YANDEX_HOME_TOKEN:'Яндекс Дом · токен',YANDEX_TV_ID:'Яндекс ТВ · ID',HA_URL:'Home Assistant · HTTPS',HA_TOKEN:'Home Assistant · токен',SBER_TV_ENTITY:'Сбер ТВ · сущность',PC_URL:'ПК · HTTPS',PC_KEY:'ПК · ключ',SPOTIFY_ACCESS_TOKEN:'Spotify · токен',YOUTUBE_API_KEY:'YouTube · ключ',ANTHROPIC_API_KEY:'Claude · ключ',ANTHROPIC_MODEL:'Claude · модель'};
+const fields={ALICE_FOLDER_ID:'Алиса AI · ID каталога',ALICE_API_KEY:'Алиса AI · API-ключ',SPOTIFY_CLIENT_ID:'Spotify · Client ID',SPOTIFY_REFRESH_TOKEN:'Spotify · Refresh token',YANDEX_CLIENT_ID:'Яндекс · Client ID',YANDEX_CLIENT_SECRET:'Яндекс · Client Secret',PC_WOL_MAC_ADDR:'ПК · MAC-адрес',speech:'Яндекс SpeechKit · API-ключ',music:'Яндекс Музыка · OAuth',OPENAI_API_KEY:'OpenAI · API-ключ',OPENAI_MODEL:'OpenAI · модель',SMARTBOARD_YANDEX_HOME_TOKEN:'Яндекс Дом · токен',YANDEX_TV_ID:'Яндекс ТВ · ID',HA_URL:'Home Assistant · HTTPS',HA_TOKEN:'Home Assistant · токен',SBER_TV_ENTITY:'Сбер ТВ · сущность',PC_URL:'ПК · HTTPS',PC_KEY:'ПК · ключ',SPOTIFY_ACCESS_TOKEN:'Spotify · токен',YOUTUBE_API_KEY:'YouTube · ключ',ANTHROPIC_API_KEY:'Claude · ключ',ANTHROPIC_MODEL:'Claude · модель'};
 const groups=[
- ['OpenAI API',['OPENAI_API_KEY','OPENAI_MODEL'],'ДжарвисGPT · если есть вход ChatGPT, используется план. Оставьте модель пустой для автовыбора по плану.'],
+ ['Алиса AI',['ALICE_FOLDER_ID','ALICE_API_KEY'],'Укажите ID каталога Яндекс Облака и ключ для генерации текста. После сохранения выберите Алису AI над командой. Озвучку выполняет SpeechKit. Запросы могут быть платными.'],
+ ['OpenAI API',['OPENAI_API_KEY','OPENAI_MODEL'],'При выборе OpenAI приоритет у входа ChatGPT. Оставьте модель пустой для автовыбора по плану.'],
  ['Яндекс Музыка',['music','YANDEX_CLIENT_ID','YANDEX_CLIENT_SECRET'],'Джарвис, включи песню Кино Группа крови'],
  ['Яндекс SpeechKit',['speech'],'Речь и озвучка. Облачные сервисы могут быть платными.'],
  ['Яндекс Дом',['SMARTBOARD_YANDEX_HOME_TOKEN'],'Джарвис, проверь умный дом'],
@@ -97,7 +103,7 @@ for(const [title,names,hint] of groups){
  del.onclick=async()=>{if(confirm('Удалить настройки «'+title+'» с ESP32?')){if(await send({op:'keys',values:Object.fromEntries(names.map(n=>[n,null]))})){for(const n of names)$('keys').elements[n].value='';$('saved').textContent='Настройки удалены.'}}};
  card.append(del);$('keys').append(card);cards.push({names,badge,del});
 }
-let waitingUntil=0,musicPending=false,loginPending=false,readyLogin=location.hash==='#signin';
+let chosen='openai',switching=false,waitingUntil=0,musicPending=false,loginPending=false,readyLogin=location.hash==='#signin';
 const accountPage=location.hash.startsWith('#return=');
 function showAccount(d){
  const present=d.chatgpt==='saved';
@@ -105,7 +111,10 @@ function showAccount(d){
  $('musicCheck').disabled=d.busy||!d.services.includes('music');
  if(musicPending){$('musicNote').textContent=d.result||'';if(!d.busy)musicPending=false}
  $('plan').textContent=present?(d.planCheck===1?'Доступ проверен':d.planCheck===-1?'Вход сохранён · проверка не прошла':'Вход сохранён'):d.chatgpt==='legacy'?'Нужен перенос':d.chatgpt==='error'?'Ошибка чтения':'Нет входа';
- $('accountHelp').textContent=present?'ДжарвисGPT использует план ChatGPT. Для проверки запрашивается список моделей.':
+ if(!switching) {
+   chosen=d.provider||'openai';$('provider').value=chosen;$('provider').disabled=d.busy;
+ }
+ $('accountHelp').textContent=present?(d.provider==='alice'?'Сейчас отвечает Алиса AI. Вход ChatGPT сохранён для переключения на OpenAI.':'ДжарвисGPT использует план ChatGPT. Для проверки запрашивается список моделей.'):
  d.chatgpt==='legacy'?'Найдена запись прежней панели. Перенесите её один раз по USB или войдите заново.':'Войдите для использования плана или настройте отдельный API-ключ и модель.';
  $('checkPlan').disabled=$('signOut').disabled=!present||d.busy;
  $('signIn').disabled=d.busy;
@@ -165,7 +174,7 @@ function render(d){
  $('result').textContent=d.result||'';
  if(/^https:\/\/(music\.youtube\.com|open\.spotify\.com)\//.test(d.result||'')){
    const a=document.createElement('a');a.href=d.result;a.target='_blank';a.rel='noopener noreferrer';a.textContent=d.result;$('result').replaceChildren(a)
- }$('submit').disabled=d.busy;
+ }$('submit').disabled=d.busy||switching;
  $('audio').textContent=d.bt?d.bt:'Для прямого Bluetooth с C3 требуется передатчик. Bluetooth через Mac или телефон настраивается выше.';
  $('btScan').disabled=$('btOff').disabled=!d.bt;
  showAccount(d);
@@ -183,7 +192,13 @@ async function send(body){
 $('list').onchange=()=>{$('ssid').value=$('list').value};
 $('wifi').onsubmit=async e=>{e.preventDefault();if(await send({op:'wifi',ssid:$('ssid').value,password:$('password').value}))$('password').value=''};
 $('keys').onsubmit=async e=>{e.preventDefault();const values=Object.fromEntries([...new FormData(e.target)].filter(([,v])=>v.trim()));if(await send({op:'keys',values})){e.target.reset();$('saved').textContent='Сохранено на плате.'}};
-const run=text=>send({op:'run',text});
+$('provider').onchange=async e=>{
+ const provider=e.target.value;
+ switching=true;$('provider').disabled=$('submit').disabled=true;
+ try{if(await send({op:'provider',provider}))chosen=provider}
+ finally{switching=false;$('provider').value=chosen;$('provider').disabled=$('submit').disabled=false}
+};
+const run=text=>!switching&&send({op:'run',text,provider:chosen});
 $('ask').onsubmit=e=>{e.preventDefault();run($('cmd').value)};
 $('test').onclick=()=>run('Джарвис, проверка связи');$('tone').onclick=()=>run('проверка звука');
 for(const b of document.querySelectorAll('[data-op]'))b.onclick=()=>send({op:b.dataset.op});

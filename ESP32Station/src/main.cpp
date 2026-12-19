@@ -26,7 +26,7 @@ uint32_t completion=0;
 String queued, result="Готов к командам.";
 String btStatus,btList;
 unsigned long lastBt=0;
-const char *fields[]={"speech","music","OPENAI_API_KEY","OPENAI_MODEL","SMARTBOARD_YANDEX_HOME_TOKEN",
+const char *fields[]={"speech","music","ALICE_FOLDER_ID","ALICE_API_KEY","OPENAI_API_KEY","OPENAI_MODEL","SMARTBOARD_YANDEX_HOME_TOKEN",
   "YANDEX_TV_ID","HA_URL","HA_TOKEN","SBER_TV_ENTITY","PC_URL","PC_KEY","SPOTIFY_ACCESS_TOKEN",
   "SPOTIFY_CLIENT_ID","SPOTIFY_REFRESH_TOKEN","YANDEX_CLIENT_ID","YANDEX_CLIENT_SECRET","PC_WOL_MAC_ADDR",
   "YOUTUBE_API_KEY","ANTHROPIC_API_KEY","ANTHROPIC_MODEL"};
@@ -73,7 +73,7 @@ void commandsTask(void*) {
     if(lastKind==events::MusicCheck)checkedMusic=sent?1:-1;
     if(lastKind!=events::Unknown){
       auto phase=cancelled?events::Failed:sent?events::Done:events::Started;
-      if(!sent && (lastKind==events::MusicCheck||lastKind==events::ChatCheck||lastKind==events::ChatLogin||lastKind==events::ChatLogout||lastKind==events::Assistant))phase=events::Failed;
+      if(!sent && (lastKind==events::MusicCheck||lastKind==events::ChatCheck||lastKind==events::ChatLogin||lastKind==events::ChatLogout||lastKind==events::Assistant||lastKind==events::Alice))phase=events::Failed;
       events::add(lastKind,phase);events::save();
     }
     completion=millis();busy=false;
@@ -104,7 +104,10 @@ String handle(JsonDocument& d){
   if(op=="run"){
     String text=d["text"]|""; text.trim();
     if(!text.length() || text.length()>4096)return "Проверьте длину команды.";
-    if(commands::parse(text.c_str()).kind==commands::Stop){cancelled=true;result="Остановлено.";return "";}
+    auto kind=commands::parse(text.c_str()).kind;
+    if(kind==commands::Gpt && d.containsKey("provider") && d["provider"]!=(alice::selected()?"alice":"openai"))
+      return "Другой клиент сменил модель. Обновите страницу и проверьте выбор.";
+    if(kind==commands::Stop){cancelled=true;result="Остановлено.";return "";}
     if(busy || wifiSetup::until || wifiSetup::scanning)return "Плата занята.";
     if(!worker)return "Не удалось запустить задачу команд.";
     if(uint8_t(text[0])<32)return "Проверьте команду.";
@@ -128,13 +131,26 @@ String handle(JsonDocument& d){
     if(busy || !events::clear())return "Журнал не очищен.";
     result="Журнал очищен.";
   }else if(op=="stop"){cancelled=true;result="Остановлено.";}
-  else if(op=="keys"){
+  else if(op=="provider"){
+    if(busy||wifiSetup::until)return "Плата занята.";
+    if(d["provider"]!="alice" && d["provider"]!="openai")return "Неизвестная модель.";
+    if(d["provider"]=="alice" && !alice::configured())return "Сначала сохраните ключ Алисы AI и ID каталога в Интеграциях.";
+    if(alice::selected()==(d["provider"]=="alice"))return "";
+    DynamicJsonDocument next(8500);
+    if(!next.set(prefs::values))return "Не хватает памяти для изменения.";
+    next["GPT_PROVIDER"]=d["provider"].as<String>();
+    if(!prefs::save(next))return "Плата не подтвердила выбор модели.";
+    events::add(events::Config,events::Done);events::save();
+    result=alice::selected()?"На вопросы ДжарвисGPT отвечает Алиса AI.":"Для ДжарвисGPT выбран OpenAI.";
+  }else if(op=="keys"){
     if(busy || wifiSetup::until)return "Дождитесь завершения операции.";
     DynamicJsonDocument next(8500);if(!next.set(prefs::values))return "Не хватает памяти для изменения.";
     for(auto name:fields){
       if(!d["values"].containsKey(name))continue;
       String value=d["values"][name]|"";value.trim();
       if(d["values"][name].isNull()){next[name]="";continue;}
+      if(!strcmp(name,"ALICE_FOLDER_ID") && !alice::folderOK(value.c_str()))return "Проверьте ID каталога Яндекс Облака.";
+      if(!strcmp(name,"ALICE_API_KEY") && (value.length()<20 || value.indexOf(' ')>=0))return "Проверьте API-ключ Алисы AI.";
       if(!strcmp(name,"PC_WOL_MAC_ADDR")){uint8_t mac[6];if(!services::macAddress(value,mac))return "Проверьте MAC-адрес ПК.";}
       if(!value.length() || value.length()>2048 || value.indexOf('\r')>=0 || value.indexOf('\n')>=0)return "Недопустимое значение.";
       next[name]=value;
@@ -203,6 +219,7 @@ String control(const char* input){
   d.clear();d["ok"]=!err.length();
   if(err.length()) d["message"]=err;
   else {
+    d["provider"]=alice::selected()?"alice":"openai";
     d["planCheck"]=checkedPlan;d["musicCheck"]=checkedMusic;
     d["clockOK"]=time(nullptr)>1700000000;
     if(!busy)netCheck.report(d);
