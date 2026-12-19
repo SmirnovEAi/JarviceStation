@@ -11,8 +11,11 @@ node --check bridge/dashboard/audio-worklet.js
 .venv/bin/python -m pip install platformio==6.1.19
 .venv/bin/python tests/build_firmware.py c3
 .venv/bin/python tests/build_firmware.py c3-vpn
+.venv/bin/python tests/build_firmware.py c3-station
+.venv/bin/python tests/build_firmware.py bt-sender
 ```
 
+- test_station.py запускает C++11-проверки маршрутов из station_routes.cpp, проверяет JS и транспорт CFG STATION без платы. Для этого нужны C++ и Node.js. На стенде отдельно проверьте сохранение Wi-Fi после перезапуска, отказ при неверном пароле, микрофон, облачные ключи, I²S и Bluetooth с передатчиком.
 - test_routes.py поднимает HTTP-сервер на loopback и проверяет роли, обращения, длинные запросы и потоки голоса с подменой Vosk. При заблокированной загрузке модели отправляет шесть неточных команд и точную, проверяет единственный запуск загрузчика, отсутствие отложенного выполнения, повтор после ошибки и смену модели.
 - test_speech.py проверяет подготовку текста, отсутствие голоса, прерывание и паузу после ответа. В test_routes.py проверяется озвучка через HTTP и подавление эха. Тесты подменяют синтезатор и ChatGPT.
 - test_accounts.py проверяет подписанный тестовым RSA-ключом JWT, PKCE, смену токенов, поток ответов, сверку записи и отказы имитатора флеш-памяти.

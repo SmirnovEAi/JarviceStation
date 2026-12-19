@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [c3, c3-vpn]
+        profile: [c3, c3-vpn, c3-station, bt-sender]
     steps:
       - uses: actions/checkout@v4
         with:

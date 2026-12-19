@@ -45,6 +45,12 @@ void handleSerialLine(const String& line) {
     return;
   }
   String operation = line.substring(4, separator);
+#ifdef JARVICE_STATION_USB
+  if (operation == "STATION" && body >= 0) {
+    stationUsb(line.c_str()+body+1);
+    return;
+  }
+#endif
   const bool auth = operation.startsWith("AUTH");
   if (auth) operation.remove(0, 4);
   const char* target = auth ? "/chatgpt.cfg" : CONFIG_PATH;

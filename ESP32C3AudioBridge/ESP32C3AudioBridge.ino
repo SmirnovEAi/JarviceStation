@@ -79,15 +79,19 @@ void setup() {
     Serial.println("Set real credentials in secrets.h.");
     return;
   }
-  WiFi.persistent(false);
-  WiFi.mode(WIFI_STA);
-  WiFi.setAutoReconnect(true);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   storageReady = LittleFS.begin(false);
   if (xTaskCreate(storageTask, "usb-config", 6144, nullptr, 1, nullptr) != pdPASS) {
     Serial.println("USB storage task failed");
     return;
   }
+  if (!WIFI_SSID[0]) {
+    Serial.println("JarviceStation C3: USB only");
+    return;  // storageTask runs independently of the HTTP server.
+  }
+  WiFi.persistent(false);
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   startClock();
   static const char* headers[] = {"X-SmartBoard"};
   site.collectHeaders(headers, 1);

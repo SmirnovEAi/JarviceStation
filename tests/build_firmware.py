@@ -28,6 +28,22 @@ def build(profile):
         for token in ("REPLACE_WITH_BOARD_PRIVATE_KEY", "REPLACE_WITH_PEER_PUBLIC_KEY"):
             vpn = vpn.replace(token, "A" * 43 + "=")
         (dest / "vpn.h").write_text(vpn)
+        if profile in ("c3-station", "bt-sender"):
+            source = ROOT / "ESP32Station"
+            root = root / source.name
+            root.mkdir()
+            shutil.copy(source / "platformio.ini", root)
+            for directory in ("src", "include"):
+                target = root / directory
+                target.mkdir()
+                for path in (source / directory).iterdir():
+                    if path.suffix in (".cpp", ".h") and path.name not in ("secrets.h", "vpn.h"):
+                        shutil.copy(path, target)
+            fixture = (root / "include/secrets.example.h").read_text()
+            fixture = fixture.replace("REPLACE_WITH_LONG_RANDOM_KEY", "ci-only-board-fixture-123456")
+            fixture = fixture.replace("REPLACE_WITH_DIFFERENT_PASSWORD", "ci-only-password")
+            fixture = fixture.replace("REPLACE_WITH_AP_PASSWORD", "ci-only-ap-password")
+            (root / "include/secrets.h").write_text(fixture)
         subprocess.run(
             [sys.executable, "-m", "platformio", "run", "-e", profile, "-j", "3"], cwd=root, check=True
         )
@@ -35,5 +51,5 @@ def build(profile):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("profile", choices=["c3", "c3-vpn"])
+    parser.add_argument("profile", choices=["c3", "c3-vpn", "c3-station", "bt-sender"])
     build(parser.parse_args().profile)
