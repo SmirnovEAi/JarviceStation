@@ -41,6 +41,7 @@ void progress(const String& s){
 #include "chatgpt.h"
 #include "service_tokens.h"
 #include "cloud.h"
+#include "ble_control.h"
 
 void commandsTask(void*) {
   for(;;){
@@ -192,6 +193,8 @@ String handle(JsonDocument& d){
       String msg=wifiSetup::join(d["ssid"]|"",d["password"]|"");
       if(!wifiSetup::until)return msg;
     }
+  }else if(op=="inviteAudio"){
+    return links::invite(d);
   }else if(op=="route"){
     if(busy || wifiSetup::until)return "Дождитесь завершения операции.";
     links::syncRing();
@@ -215,6 +218,10 @@ String control(const char* input,bool secure=true){
   if(deserializeJson(d,input))return R"({"ok":false,"message":"Проверьте JSON."})";
   if(!secure && d["op"]=="vpn")return R"({"ok":false,"message":"Откройте сайт платы по HTTPS."})";
   if(xSemaphoreTake(guard,pdMS_TO_TICKS(2500))!=pdTRUE)return R"({"ok":false,"message":"Плата занята."})";
+  if(d["op"]=="bleStart"||d["op"]=="bleStop"){
+    direct::setupRequest(d,secure);
+    String reply=jsonString(d);xSemaphoreGive(guard);return reply;
+  }
   if(d["op"]=="yandexStart"){
     String id=prefs::get("YANDEX_CLIENT_ID");d.clear();d["ok"]=bool(id.length());
     if(id.length())d["url"]="https://oauth.yandex.ru/authorize?response_type=code&client_id="+encodeText(id);
@@ -235,6 +242,12 @@ String control(const char* input,bool secure=true){
     String response;
     if(d["op"]=="node")response=links::exchange(d,nullptr);
     else {
+      if(secure && d["visit"]==true && d["id"].is<const char*>()){
+        // Register only a display name. The owner must opt into audio locally.
+        String id=d["id"].as<String>(),name=d["name"]|"Браузер";
+        d.clear();d["id"]=id;d["name"]=name;d.createNestedArray("dev");
+        links::exchange(d,nullptr);
+      }
       d.clear();d["ok"]=true;links::status(d);response=d.overflowed()?String(""):jsonString(d);
     }
     xSemaphoreGive(guard);
@@ -254,7 +267,7 @@ String control(const char* input,bool secure=true){
     d["result"]=result.c_str();d["bt"]=btStatus.c_str();
     auto devices=d.createNestedArray("devices");
     if(btList.length()) { DynamicJsonDocument list(2200); if(!deserializeJson(list,btList))devices.set(list.as<JsonArray>()); }
-    wifiSetup::status(d);tunnel::status(d);
+    wifiSetup::status(d);tunnel::status(d);direct::status(d);
     auto keys=d.createNestedArray("services");
     for(auto k:fields)if(prefs::values[k].is<const char*>() && strlen(prefs::values[k]))keys.add(k);
   }
@@ -306,6 +319,11 @@ void loop(){
   if(!busy && completion && millis()-completion>180000){result="Готов к командам.";completion=0;}
   if(!busy && chat::pending.state.length() && millis()-chat::pending.started>=300000)chat::pending=chat::Attempt();
   wifiSetup::tick();
+  if(direct::state==direct::Starting && millis()-direct::started>=900 && !busy){
+    // Let HTTPS finish delivering the PIN before reclaiming idle TLS sessions.
+    xSemaphoreGive(guard);portal::reserve();xSemaphoreTake(guard,portMAX_DELAY);
+  }
+  direct::tick();
   static uint32_t lastCheck=0;
   auto &lastAttempt=tunnel::lastAttempt;
   uint32_t now=millis();

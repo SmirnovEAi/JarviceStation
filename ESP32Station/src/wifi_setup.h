@@ -3,6 +3,9 @@ namespace wifiSetup {
 String nextSsid,nextPass,notice;
 uint32_t until=0;
 bool radio=false,scanning=false;
+bool resumeAuto=false;
+uint32_t scheduled=0;
+unsigned retries=0;
 String names[20]; int count=0;
 void connectStored() {
   String ssid=prefs::get("ssid");
@@ -36,14 +39,33 @@ String join(String ssid,String password) {
 }
 String scan() {
   if(until || scanning) return "Радиомодуль занят.";
-  WiFi.scanDelete();
-  count=0;
-  // AP+STA returns to its home channel during scans. Allow time for all channels.
-  scanning=WiFi.scanNetworks(true,false,false,500)==WIFI_SCAN_RUNNING;
-  return notice=scanning?"Ищу сети 2,4 ГГц…":"Не удалось начать поиск.";
+  WiFi.scanDelete();count=0;retries=0;
+  // A background attempt to rejoin the missing SSID takes priority over a scan.
+  // Leave an established connection alone and keep the setup AP running.
+  resumeAuto=WiFi.getAutoReconnect();
+  if(WiFi.status()!=WL_CONNECTED){
+    WiFi.setAutoReconnect(false);
+    WiFi.disconnect(false,false);
+  }
+  scheduled=(millis()+250)|1u;
+  scanning=true;
+  return notice="Ищу сети 2,4 ГГц…";
 }
 void tick() {
-  if(scanning) {
+  if(scanning && scheduled && int32_t(millis()-scheduled)>=0){
+    if(WiFi.scanNetworks(true,false,false,350)==WIFI_SCAN_RUNNING)scheduled=0;
+    else if(++retries<4){
+      if(WiFi.status()!=WL_CONNECTED){
+        WiFi.setAutoReconnect(false);
+        WiFi.disconnect(false,false);
+      }
+      scheduled=(millis()+450)|1u;
+    }else{
+      WiFi.setAutoReconnect(resumeAuto);
+      scheduled=0;scanning=false;notice="Повторите поиск или введите SSID вручную.";
+    }
+  }
+  if(scanning && !scheduled) {
     int n=WiFi.scanComplete();
     if(n!=WIFI_SCAN_RUNNING) {
       for(int i=0;i<n && count<20;i++){
@@ -52,6 +74,7 @@ void tick() {
         if(!found && s.length())names[count++]=s;
       }
       WiFi.scanDelete(); scanning=false;
+      WiFi.setAutoReconnect(resumeAuto);
       notice=n<0?"Поиск не завершился. Повторите или введите SSID вручную.":
              count?"Выберите сеть.":"Сети не найдены. Введите SSID вручную.";
     }

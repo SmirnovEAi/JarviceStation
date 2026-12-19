@@ -13,7 +13,9 @@ label{flex:1 1 230px}input,textarea,select{display:block;color:inherit;width:100
 .device{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #dfe8e3;overflow-wrap:anywhere}
 .device input{width:22px;height:22px;margin:0;flex-shrink:0;accent-color:#116754}
 h3{font-size:16px;margin:20px 0 8px}#routeError{color:#8c421c}input,textarea,select,label{min-width:0}#lan{overflow-wrap:anywhere}a{color:#116754}
-#vpnRegion{width:100%}#vpnNodes{padding:0;margin:8px 0 16px;list-style:none;max-height:246px;overflow:auto}
+[hidden]{display:none!important}#blePin{font-size:22px;font-weight:650;letter-spacing:.03em;color:#116754;background:#eaf4ee;border-radius:12px;padding:12px}#bleTools .row{margin:12px 0}#bleNote{white-space:pre-wrap;overflow-wrap:anywhere}
+#audioInvite{position:sticky;z-index:3;top:6px;background:#f5fff9;border:1px solid #116754;padding:16px;border-radius:14px}
+#audioHosts .device{flex-wrap:wrap}#audioHosts button{font-size:14px}#vpnRegion{width:100%}#vpnNodes{padding:0;margin:8px 0 16px;list-style:none;max-height:246px;overflow:auto}
 #vpnNodes li{display:flex;justify-content:space-between;gap:8px;padding:8px 4px;border-bottom:1px solid #e2ebe5;font-size:14px}
 #vpnNodes strong{color:#116754}#vpnPick{margin:14px 0;padding:12px;background:#f3f8f5;border-radius:12px}
 nav{margin-top:16px}nav a{padding:6px 10px;background:#dbe8df;border-radius:9px;text-decoration:none}
@@ -28,12 +30,14 @@ nav{margin-top:16px}nav a{padding:6px 10px;background:#dbe8df;border-radius:9px;
 @media(min-width:680px){#keys{grid-template-columns:1fr 1fr}}
 </style></head><body><main><header><h1>Джарвис</h1><span id="badge">ESP32-C3</span></header>
 <div id="error" role="alert"></div>
+<div id="audioInvite" hidden role="status"><strong>Запрошен выбор аудиовыхода</strong><small>Другая панель Джарвиса просит добавить звук этого устройства. Микрофон останется выключенным, если вы его не разрешали.</small>
+<div class="row"><button id="acceptAudio">Выбрать выход здесь</button><button id="denyAudio" class="alt">Отклонить</button></div></div>
 <section><h2>Команда</h2>
 <label class="provider">Кто отвечает на ДжарвисGPT
 <select id="provider" disabled><option value="alice">Алиса AI</option><option value="openai" selected>OpenAI</option></select></label>
 <form id="ask"><textarea id="cmd" rows="2" maxlength="1600" placeholder="ДжарвисGPT, сколько дней в году?" required></textarea><button id="submit">Выполнить</button><button type="button" class="alt" data-op="stop">Стоп</button><button class="alt" type="button" id="test">Проверка связи</button></form>
 <p id="result" role="status"></p><small>Джарвис · управление　 ДжарвисGPT · вопрос　 ДжарвисCode · ПК</small></section>
-<nav class="row"><a href="#integrations">Интеграции</a><a href="#connections">Подключения</a><a href="#vpn">VPN</a><a href="#history">Журнал</a></nav>
+<nav class="row"><a href="#wifi">Wi-Fi</a><a href="#ble">Bluetooth LE</a><a href="#integrations">Интеграции</a><a href="#connections">Подключения</a><a href="#vpn">VPN</a><a href="#history">Журнал</a></nav>
 <section id="integrations">
 <h2>Интеграции</h2>
 <div class="identity"><div class="row"><strong>ChatGPT</strong><span class="state" id="plan"></span></div>
@@ -71,14 +75,32 @@ nav{margin-top:16px}nav a{padding:6px 10px;background:#dbe8df;border-radius:9px;
 <p id="vpnNote" role="status"></p>
 <small>Только HTTPS-запросы платы к OpenAI. VLESS создаёт соединение на каждый запрос. При включённом VPN запросы без него блокируются. DNS, сайт, Алиса, музыка и звук остаются в обычной сети.</small>
 </section>
-<section><h2>Wi-Fi</h2><p id="network">Читаю настройки…</p>
+<section id="wifi"><div class="row"><h2>Wi-Fi</h2><span id="usbState" class="state" role="status" hidden></span></div>
+<small id="usbGuide" hidden>Настройка по кабелю работает без старой сети. Не отключайте USB до подтверждения нового подключения.</small>
+<p id="network">Читаю настройки…</p>
 <div class="row"><button data-op="scan" id="scan" class="alt">Найти сети</button><span>2,4 ГГц</span></div>
 <label>Найденные сети<select id="list"><option>Можно ввести имя вручную</option></select></label>
-<form id="wifi" autocomplete="off"><label>Имя сети (SSID)<input id="ssid" required maxlength="32" autocapitalize="none" spellcheck="false"></label>
+<form id="wifiForm" autocomplete="off"><label>Имя сети (SSID)<input id="ssid" required maxlength="32" autocapitalize="none" spellcheck="false"></label>
 <label>Пароль Wi-Fi<input id="password" type="password" maxlength="63" autocomplete="new-password"></label><button id="join">Подключить</button></form>
+<div id="usbLinks" hidden><a href="https://jarvice.local/#connections">Открыть панель по Wi-Fi</a></div>
 <small id="networkInfo" role="status">Если домашняя сеть недоступна, через 25 секунд появится Jarvice-C3.</small></section>
+<section id="ble">
+<div class="row"><h2>Bluetooth LE · связь с платой</h2><span class="state" id="bleState">Выключено</span></div>
+<small>Настройка Wi-Fi и текстовые команды без роутера. Откройте сеанс через USB или HTTPS, затем выберите Jarvice-C3 и введите код в окне системы. Доступ для одного устройства на 5 минут. Оставьте вкладку открытой.</small>
+<div class="row"><button id="bleStart">Открыть сеанс</button><button class="alt" id="bleConnect">Подключиться по Bluetooth</button><button class="alt" id="bleStop" disabled>Завершить</button></div>
+<p id="blePin" hidden></p><small id="bleHelp"></small>
+<div id="bleTools" hidden>
+<form id="bleAsk"><label>Команда по Bluetooth<input id="bleText" maxlength="350" required placeholder="Джарвис, проверка связи"></label><button>Отправить</button></form>
+<div class="row"><button id="bleTest" class="alt">Проверка связи</button><button id="bleCancel" class="alt">Стоп</button></div>
+<h3>Wi-Fi платы через Bluetooth</h3>
+<div class="row"><button id="bleScan" class="alt">Найти сети</button><label>Сети 2,4 ГГц<select id="bleNetworks"><option value="">Введите имя вручную</option></select></label></div>
+<form id="bleWifi" autocomplete="off"><label>Имя сети<input id="bleSsid" maxlength="32" required autocapitalize="none" spellcheck="false"></label><label>Пароль<input type="password" id="blePass" autocomplete="new-password" maxlength="63"></label><button>Подключить Wi-Fi</button></form>
+</div><p id="bleNote" role="status"></p></section>
 <section id="connections"><h2>Подключения</h2>
-<p id="lan"></p><p id="micStatus"></p>
+<p id="lan"></p>
+<h3>Bluetooth-аудио через Wi-Fi</h3><small id="localBluetooth"></small>
+<div class="row"><button id="speakerPick">Выбрать колонку или наушники</button></div>
+<div id="audioHosts"></div><p id="micStatus"></p>
 <div class="row"><label>Название этого устройства<input id="nickname" maxlength="20" placeholder="Например, кухня"></label>
 <button id="share" class="alt">Добавить динамики</button><button id="record">Разрешить микрофоны</button><button id="leave" class="alt" hidden>Отключить устройство</button></div>
 <small id="localInfo">Разрешите звук на каждом телефоне или компьютере с этой страницы. Держите вкладку открытой. Для записи требуется разрешение браузера и защищённое соединение.</small>
@@ -87,7 +109,7 @@ nav{margin-top:16px}nav a{padding:6px 10px;background:#dbe8df;border-radius:9px;
 <small>При включении микрофона фразы с голосом отправляются через ESP32 в Яндекс SpeechKit, включая речь до проверки имени. Обращение должно быть первым словом. Выбирается самая ранняя фраза с подтверждённым именем.</small>
 <h3>Воспроизведение</h3><div id="outputs"></div>
 <small>Можно выбрать несколько выходов. На телефоне Bluetooth часто выбирается в самой системе.</small>
-<h3>Bluetooth</h3>
+<h3>Сопряжённые устройства Mac</h3>
 <form id="byname"><label>Название устройства<input id="btName" required maxlength="64" placeholder="Точное имя"></label><button>Подключить по имени</button></form>
 <div id="paired"></div>
 <small>Новые гарнитуры сначала сопрягите в настройках Bluetooth компьютера или телефона. После подключения выберите их входы и выходы выше. Отдельный передатчик WROOM поддерживает один выход.</small>
@@ -98,6 +120,22 @@ nav{margin-top:16px}nav a{padding:6px 10px;background:#dbe8df;border-radius:9px;
 </main>
 <script>
 const $=id=>document.getElementById(id);
+const wired=document.documentElement.dataset.usb==='1';
+function usbState(connected){
+ if(!wired)return;
+ $('usbState').textContent=connected?'USB · подключено':'USB · ожидаю плату';
+ if(!connected){
+   $('join').disabled=$('scan').disabled=true;
+   $('badge').textContent='Нет связи по USB';
+   $('usbLinks').hidden=true;
+   $('network').textContent='Подключите ESP32-C3 кабелем передачи данных. Панель повторит попытку автоматически.';
+   $('networkInfo').textContent='';
+ }
+}
+if(wired){
+ $('usbGuide').hidden=$('usbState').hidden=false;
+ $('error').after($('wifi'));usbState(false)
+}
 const fields={ALICE_FOLDER_ID:'Алиса AI · ID каталога',ALICE_API_KEY:'Алиса AI · API-ключ',SPOTIFY_CLIENT_ID:'Spotify · Client ID',SPOTIFY_REFRESH_TOKEN:'Spotify · Refresh token',YANDEX_CLIENT_ID:'Яндекс · Client ID',YANDEX_CLIENT_SECRET:'Яндекс · Client Secret',PC_WOL_MAC_ADDR:'ПК · MAC-адрес',speech:'Яндекс SpeechKit · API-ключ',music:'Яндекс Музыка · OAuth',OPENAI_API_KEY:'OpenAI · API-ключ',OPENAI_MODEL:'OpenAI · модель',SMARTBOARD_YANDEX_HOME_TOKEN:'Яндекс Дом · токен',YANDEX_TV_ID:'Яндекс ТВ · ID',HA_URL:'Home Assistant · HTTPS',HA_TOKEN:'Home Assistant · токен',SBER_TV_ENTITY:'Сбер ТВ · сущность',PC_URL:'ПК · HTTPS',PC_KEY:'ПК · ключ',SPOTIFY_ACCESS_TOKEN:'Spotify · токен',YOUTUBE_API_KEY:'YouTube · ключ',ANTHROPIC_API_KEY:'Claude · ключ',ANTHROPIC_MODEL:'Claude · модель'};
 const groups=[
  ['Алиса AI',['ALICE_FOLDER_ID','ALICE_API_KEY'],'Укажите ID каталога Яндекс Облака и ключ для генерации текста. После сохранения выберите Алису AI над командой. Озвучку выполняет SpeechKit. Запросы могут быть платными.'],
@@ -271,21 +309,23 @@ $('vpnStart').onclick=()=>vpnDo('connect');
 $('vpnStop').onclick=()=>vpnDo('off');
 $('vpnForget').onclick=()=>{if(confirm('Отключить VPN и удалить ссылку и профиль с ESP32?'))vpnDo('forget')};
 function render(d){
+ showBLE(d);
+ usbState(true);$('usbLinks').hidden=!wired||!d.ip;
  vpnStatus(d);
  if(d.ip && $('lan').dataset.ip!==d.ip){
    $('lan').dataset.ip=d.ip;$('lan').textContent='Сайт ESP32 в Wi-Fi · ';
    const a=document.createElement('a');a.href='https://'+d.ip+'/';a.textContent=a.href;$('lan').append(a)
  }else if(!d.ip){$('lan').textContent='Подключите станцию к Wi-Fi.';$('lan').dataset.ip=''}
- $('badge').textContent='ESP32-C3 · '+(d.wifi?'в сети':'без Wi-Fi');
+ $('badge').textContent=(wired?'USB · ':'ESP32-C3 · ')+(d.wifi?'в сети':'без Wi-Fi');
  $('network').textContent=d.wifi?d.wifi+' · '+d.ip:'Подключите плату к домашней сети';
- $('networkInfo').textContent=d.wifiNote || 'Если домашняя сеть недоступна, через 25 секунд появится Jarvice-C3.';
+ $('networkInfo').textContent=d.scanning?'Ищу сети 2,4 ГГц…':d.connecting?'Подключаюсь к новой сети…':d.wifiNote || (wired?'Выберите найденную сеть или введите имя вручную.':'Если домашняя сеть недоступна, через 25 секунд появится Jarvice-C3.');
  $('join').disabled=$('scan').disabled=d.connecting||d.scanning||d.busy;
  if(d.busy)waitingUntil=Date.now()+55000;else waitingUntil=0;
  $('result').textContent=d.result||'';
  if(/^https:\/\/(music\.youtube\.com|open\.spotify\.com)\//.test(d.result||'')){
    const a=document.createElement('a');a.href=d.result;a.target='_blank';a.rel='noopener noreferrer';a.textContent=d.result;$('result').replaceChildren(a)
  }$('submit').disabled=d.busy||switching;
- $('audio').textContent=d.bt?d.bt:'Для прямого Bluetooth с C3 требуется передатчик. Bluetooth через Mac или телефон настраивается выше.';
+ $('audio').textContent=d.bt?d.bt:'Для звука с C3 на колонку напрямую нужен передатчик A2DP. Звук через Mac или телефон настраивается выше.';
  $('btScan').disabled=$('btOff').disabled=!d.bt;
  showAccount(d);
  const names=JSON.stringify(d.networks);
@@ -295,12 +335,14 @@ function render(d){
 }
 async function send(body){
  try{const r=await fetch('/station',{method:'POST',headers:{'Content-Type':'application/json','X-SmartBoard':'1'},body:JSON.stringify(body),signal:typeof AbortSignal.timeout==='function'?AbortSignal.timeout(20000):undefined});
- const d=await r.json();if(!r.ok||!d.ok)throw Error(d.message||'Ошибка запроса');
+ const d=await r.json();
+ if(r.ok&&!d.ok){$('error').textContent=d.message||'Проверьте параметры.';return false}
+ if(!r.ok)throw Error(d.message||'Ошибка запроса');
  $('error').textContent='';render(d);return true
- }catch(e){if(body.op==='status'&&Date.now()<waitingUntil)return false;$('error').textContent='Не удалось обновить панель. '+e.message;return false}
+ }catch(e){if(wired)usbState(false);if(blePipe&&body.op==='status')return false;if(!wired&&body.op==='status'&&Date.now()<waitingUntil)return false;$('error').textContent='Не удалось обновить панель. '+e.message;return false}
 }
 $('list').onchange=()=>{$('ssid').value=$('list').value};
-$('wifi').onsubmit=async e=>{e.preventDefault();if(await send({op:'wifi',ssid:$('ssid').value,password:$('password').value}))$('password').value=''};
+$('wifiForm').onsubmit=async e=>{e.preventDefault();if(await send({op:'wifi',ssid:$('ssid').value,password:$('password').value}))$('password').value=''};
 $('keys').onsubmit=async e=>{e.preventDefault();const values=Object.fromEntries([...new FormData(e.target)].filter(([,v])=>v.trim()));if(await send({op:'keys',values})){e.target.reset();$('saved').textContent='Сохранено на плате.'}};
 $('provider').onchange=async e=>{
  const provider=e.target.value;
@@ -331,6 +373,7 @@ async function toggle(ep,on){
 function renderPeers(d){
  $('micStatus').textContent=d.winner?'Последний ответивший микрофон · '+d.winner:'Выберите микрофоны и динамики в сети.';
  const key=JSON.stringify(d.nodes,(k,v)=>k==='frames'||k==='played'?undefined:v)+peers;if(graph===key)return;graph=key;endpoints=[];
+ webHosts(d.nodes);
  $('bridgeNote').textContent=d.nodes.map(n=>n.note?n.name+' · '+n.note:'').filter(Boolean).join(' · ');
  for(const name of ['inputs','outputs','paired'])$(name).replaceChildren();
  for(const n of d.nodes)for(const [id,label,type,active] of n.dev){
@@ -349,7 +392,7 @@ function renderPeers(d){
  }
  for(const name of ['inputs','outputs','paired'])if(!$(name).children.length)$(name).textContent=name==='paired'?'Нет доступных сопряжённых устройств.':'Нет доступных устройств.';
 }
-async function refresh(){try{renderPeers(await post({op:'peers'}))}catch(e){msg(e.message)}}
+async function refresh(){try{renderPeers(await post(peersQuery()))}catch(e){msg(e.message)}}
 $('byname').onsubmit=e=>{
  e.preventDefault();const q=$('btName').value.trim().toLowerCase();
  const choices=[...endpoints.filter(i=>i.type==='b'),...(peers?JSON.parse(peers):[]).map(x=>({id:x.id,label:x.name,type:'w'}))].filter(i=>i.label.toLowerCase()===q);
@@ -362,17 +405,84 @@ let identity='',local=[],context=null,running=false,permission=false,browserNote
 const active=new Map(), recordings=new Map();
 const localNote=s=>{$('localInfo').textContent=s};
 const audioId=async s=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))).slice(0,5),b=>b.toString(16).padStart(2,'0')).join('');
-async function devices(){
+const canShare=!wired&&location.protocol==='https:'&&isSecureContext;
+const speakerPicker=canShare&&!!navigator.mediaDevices?.selectAudioOutput&&'setSinkId' in HTMLMediaElement.prototype;
+let visibleHere=canShare,approvedSink=null,workletReady=false,deviceVersion=0;
+const browserId=canShare?sessionStorage.jarviceNode||(sessionStorage.jarviceNode=hex(5)):'';
+const browserName=()=>$('nickname').value.trim().slice(0,20)||'Браузер '+browserId.slice(-4);
+$('nickname').placeholder=browserId?browserName():'Название устройства';
+function peersQuery(){
+ const d={op:'peers'};
+ if(visibleHere&&!running)Object.assign(d,{visit:true,id:browserId,name:browserName()});
+ return d
+}
+async function askAudio(node,dismiss=false){
+ try{
+   await post({op:'inviteAudio',node,dismiss});
+   if(dismiss)$('audioInvite').hidden=true;
+   else msg('Запрос показан на выбранном устройстве. Подтвердите выбор на его экране.');
+   graph='';await refresh()
+ }catch(e){msg(e.message)}
+}
+function webHosts(nodes){
+ const list=$('audioHosts');list.replaceChildren();
+ const own=nodes.find(n=>n.id===browserId&&n.browser);
+ $('audioInvite').hidden=!own?.invited;
+ for(const n of nodes.filter(n=>n.browser)){
+   const row=document.createElement('div');row.className='device';
+   const label=document.createElement('span');
+   const self=n.id===browserId;
+   label.textContent=n.name+(self?' · здесь':'')+' · '+(n.dev.length?'устройств звука: '+n.dev.length:'звук не разрешён');
+   const b=document.createElement('button');b.className='alt';b.type='button';
+   b.textContent=self?'Выбрать выход':n.invited?'Ожидаю выбора':'Запросить выбор';
+   b.disabled=self?!canShare:!!n.invited;
+   b.onclick=()=>self?chooseSpeaker():askAudio(n.id);
+   row.append(label,b);list.append(row)
+ }
+ if(!list.children.length)list.textContent='Откройте сайт платы по HTTPS на телефоне или компьютере.'
+}
+async function chooseSpeaker(){
+ if(!canShare)return;
+ try{
+   if(speakerPicker){
+     const sink=await navigator.mediaDevices.selectAudioOutput();
+     if(!sink?.deviceId)return;
+     approvedSink=sink
+   }
+   if(await share(false)){
+     if(!speakerPicker)localNote('Выберите выход ниже. Если доступен только системный выход, переключите Bluetooth в настройках телефона или компьютера.');
+     else localNote('Добавлен выход «'+(approvedSink.label||'Аудиоустройство')+'». Отметьте его в разделе «Воспроизведение».');
+     if(!$('audioInvite').hidden)await askAudio(browserId,true)
+   }
+ }catch(e){localNote(e.name==='NotAllowedError'?'Выбор отменён или запрещён браузером. Можно использовать системный выход.':'Не удалось выбрать выход. Проверьте сопряжение в системе.')}
+}
+$('speakerPick').onclick=chooseSpeaker;
+$('acceptAudio').onclick=chooseSpeaker;
+$('denyAudio').onclick=()=>askAudio(browserId,true);
+$('speakerPick').textContent=speakerPicker?'Выбрать колонку или наушники':'Показать доступные выходы';
+$('localBluetooth').textContent=canShare?'Сначала подключите гарнитуру в настройках Bluetooth этого устройства. Выбор на других экранах подтверждается их владельцем.':'Откройте HTTPS-сайт платы по Wi-Fi на каждом устройстве, через которое нужен звук.';
+$('speakerPick').disabled=!canShare;
+async function devices(event){
  if(!running)return;
+ const version=++deviceVersion;
  const rows=await navigator.mediaDevices.enumerateDevices(),next=[];
+ if(approvedSink&&!rows.some(d=>d.kind==='audiooutput'&&d.deviceId===approvedSink.deviceId)){
+   if(event?.type==='devicechange')approvedSink=null;
+   else rows.push(approvedSink)
+ }
+ if(approvedSink)rows.sort((a,b)=>Number(b.deviceId===approvedSink.deviceId)-Number(a.deviceId===approvedSink.deviceId));
  const sinks=rows.filter(r=>r.kind==='audiooutput'&&r.deviceId&&r.deviceId!=='default'&&r.deviceId!=='communications');
- if(!('setSinkId' in HTMLMediaElement.prototype)||!sinks.length)next.push({id:'ffff00',type:'o',label:'Системный выход',raw:''});
+ next.push({id:'ffff00',type:'o',label:'Системный выход',raw:''});
  for(const r of rows){
-   const input=r.kind==='audioinput';
+   const input=r.kind==='audioinput';if(!input&&r.kind!=='audiooutput')continue;
    if(input?(!permission||r.deviceId==='communications'||(r.deviceId==='default'&&rows.some(i=>i.kind==='audioinput'&&i.deviceId!=='default'&&i.deviceId!=='communications'))):(!sinks.includes(r)||!('setSinkId' in HTMLMediaElement.prototype)))continue;
    next.push({id:await audioId(r.kind+r.deviceId),type:input?'i':'o',label:(r.label||(input?'Микрофон':'Выход')).slice(0,32),raw:r.deviceId})
  }
- local=next.slice(0,8);cycle=0;
+ if(version!==deviceVersion||!running)return;
+ // Leave room for outputs even when the browser enumerates many microphones first.
+ const inputs=next.filter(d=>d.type==='i'),outputs=next.filter(d=>d.type==='o');
+ const n=Math.min(inputs.length,Math.max(4,8-outputs.length));
+ local=outputs.slice(0,8-n).concat(inputs.slice(0,n));cycle=0;
 }
 function stopDevice(id){
  const info=active.get(id);if(!info)return;
@@ -402,14 +512,20 @@ function capture(id,buf){
  }
 }
 async function activate(dev){
+ const owner=context;
+ if(!running||!owner)return;
  if(dev.type==='o'){
    const sink=context.createMediaStreamDestination(), audio=new Audio();audio.srcObject=sink.stream;
-   if(dev.raw)await audio.setSinkId(dev.raw);
-   await audio.play();active.set(dev.id,{sink,audio,at:0});return
+   try{
+     if(dev.raw)await audio.setSinkId(dev.raw);
+     if(running&&owner===context)await audio.play();
+     if(running&&owner===context){active.set(dev.id,{sink,audio,at:0});return}
+   }finally{if(!active.has(dev.id)){audio.pause();audio.srcObject=null;sink.disconnect()}}
+   return
  }
  if(!permission||!running)return;
  const stream=await navigator.mediaDevices.getUserMedia({audio:{deviceId:dev.raw?{exact:dev.raw}:undefined,echoCancellation:true}});
- if(!running||!permission){stream.getTracks().forEach(t=>t.stop());return}
+ if(!running||!permission||owner!==context){stream.getTracks().forEach(t=>t.stop());return}
  try{
    const source=context.createMediaStreamSource(stream),node=new AudioWorkletNode(context,'jarviceCapture');
    node.port.onmessage=ev=>capture(dev.id,ev.data);
@@ -426,11 +542,11 @@ function play(data){
    player.start(info.at);info.at+=sound.duration
  }
 }
-async function pump(session){
+async function pump(session,owner){
  let last=null,lost=0;
- while(running && session===identity){
+ while(running && session===identity && context===owner){
    const req={op:'node',id:identity};
-   if(cycle++%7===0||!last){req.name=$('nickname').value.trim().slice(0,20)||'Браузер';req.dev=local.map(d=>[d.id,d.label,d.type]);req.note=browserNote}
+   if(cycle++%7===0||!last){req.name=browserName();req.dev=local.map(d=>[d.id,d.label,d.type]);req.note=browserNote}
    req.voice=[];
    for(const [id,r] of recordings)if(r.cid){
      if(performance.now()-r.start>18000){recordings.delete(id);continue}
@@ -440,7 +556,7 @@ async function pump(session){
      }
    }
    try{
-     const r=await post(req);if(!running||identity!==session)break;
+     const r=await post(req);if(!running||identity!==session||context!==owner)break;
      lost=0;last=r;paused=r.pause;
      for(const [id,clip] of recordings)if(r.discard?.includes(clip.cid))recordings.delete(id);
      if(paused)recordings.clear();
@@ -448,43 +564,155 @@ async function pump(session){
      for(const d of local)if(r.use.includes(d.id)&&!active.has(d.id)){
        try{await activate(d);browserNote=''}catch(e){browserNote='Нет доступа к '+d.label;localNote(browserNote)}
      }
-     if(r.pcm)play(r.pcm);
+     if(r.pcm&&running&&context===owner)play(r.pcm);
    }catch(e){last=null;if(++lost>3){for(const id of active.keys())stopDevice(id);localNote('Нет связи с платой. Запись остановлена.')}}
    await new Promise(resolve=>setTimeout(resolve,last?.take?12:last?.pcm?38:active.size?95:450))
  }
 }
 async function share(mic){
  try{
-   if(!isSecureContext||!navigator.mediaDevices)throw Error('Разрешения доступны на доверенной HTTPS-странице платы.');
+   if(!canShare||!navigator.mediaDevices)throw Error('Разрешения доступны на доверенной HTTPS-странице платы.');
    if(!context){
      context=new AudioContext();
+   }
+   const owner=context;await owner.resume();
+   if(context!==owner)return false;
+   if(mic&&!workletReady){
      const work='class Capture extends AudioWorkletProcessor{constructor(){super();this.sum=0;this.n=0;this.phase=0;this.out=new Float32Array(400);this.i=0}process(inputs){for(const x of inputs[0][0]||[]){this.sum+=x;this.n++;this.phase+=8000;if(this.phase>=sampleRate){this.phase-=sampleRate;this.out[this.i++]=this.sum/this.n;this.n=this.sum=0;if(this.i===400){this.port.postMessage(this.out);this.i=0}}}return true}}registerProcessor("jarviceCapture",Capture)';
      const url=URL.createObjectURL(new Blob([work],{type:'application/javascript'}));
-     await context.audioWorklet.addModule(url);URL.revokeObjectURL(url)
+     try{await owner.audioWorklet.addModule(url);if(context!==owner)return false;workletReady=true}finally{URL.revokeObjectURL(url)}
    }
-   await context.resume();
    if(mic){
-     const s=await navigator.mediaDevices.getUserMedia({audio:true});s.getTracks().forEach(t=>t.stop());permission=true
+     const s=await navigator.mediaDevices.getUserMedia({audio:true});s.getTracks().forEach(t=>t.stop());if(context!==owner)return false;permission=true
    }
    if(!running){
-     identity=sessionStorage.jarviceNode||(sessionStorage.jarviceNode=hex(5));running=true;
+     identity=browserId;running=visibleHere=true;
      navigator.mediaDevices.addEventListener('devicechange',devices);
-     await devices();pump(identity)
+     await devices();if(context!==owner)return false;pump(identity,owner)
    }else await devices();
    $('leave').hidden=false;localNote('Устройство в сети. Отметьте нужные входы и выходы. Отключение останавливает запись.');
- }catch(e){localNote(e.message)}
+   return true
+ }catch(e){if(running&&!local.length)leave();localNote(e.message);return false}
 }
 function leave(){
- running=false;permission=false;identity='';for(const id of active.keys())stopDevice(id);
+ visibleHere=false;workletReady=false;approvedSink=null;deviceVersion++;running=false;permission=false;identity='';for(const id of active.keys())stopDevice(id);
  navigator.mediaDevices?.removeEventListener('devicechange',devices);recordings.clear();local=[];
  if(context)context.close();context=null;$('leave').hidden=true;localNote('Устройство отключено.')
 }
 $('share').onclick=()=>share(false);$('record').onclick=()=>share(true);$('leave').onclick=leave;
 window.addEventListener('pagehide',leave);
-if(location.protocol!=='https:'||!isSecureContext){
+if(!canShare){
  for(const id of ['share','record','nickname'])$(id).disabled=true;
  localNote('Для добавления звука браузера откройте HTTPS-сайт самой платы.')
 }
 
-async function poll(){if(!document.hidden){if(await send({op:'status'})&&!$('submit').disabled)await refresh()}setTimeout(poll,$('submit').disabled?7000:3500)}signInReturn().finally(poll);
+// The BLE path remains usable in an open tab even when the router disappears.
+const bleUuid=n=>'2ac0110'+n+'-ad10-4ffb-80a1-5e9336f8ca00';
+const bleWait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+let gattDevice=null,blePipe=null,bleSeq=0,bleWorking=false,bleTicket=0,bleCodeTimer=0;
+function showBLE(d){
+ const state=d.bleState||'off',on=!['off','failed'].includes(state);
+ $('bleState').textContent=({off:'Выключено',starting:'Запускаю…',waiting:'Ожидаю сопряжения',linked:'Подключено',closing:'Завершаю…',failed:'Не удалось включить BLE'})[state]||'Выключено';
+ $('bleStart').disabled=on||d.busy||d.scanning||d.connecting||(!wired&&location.protocol!=='https:');
+ $('bleStop').disabled=!on&&!blePipe;
+ $('bleConnect').disabled=!navigator.bluetooth||!!blePipe||state!=='waiting';
+ if(!on||state==='linked')clearPin();
+ if(state==='waiting'&&!$('blePin').hidden)bleMsg('Выберите Jarvice-C3 в окне Bluetooth.');
+ if(state==='failed')bleMsg('Завершите другие операции, закройте лишние вкладки сайта и повторите запуск.')
+}
+function clearPin(){
+ clearTimeout(bleCodeTimer);$('blePin').textContent='';$('blePin').hidden=true
+}
+function bleMsg(t){$('bleNote').textContent=t}
+$('bleHelp').textContent=navigator.bluetooth?'Код виден только в открывшей сеанс вкладке. При смене Wi-Fi используйте форму в этом разделе.':'В этом браузере нет Web Bluetooth. Для прямого соединения используйте поддерживаемый Chrome или Edge. Открыть сеанс для другого устройства можно и здесь.';
+$('bleConnect').disabled=true;
+$('bleStart').onclick=async()=>{
+ $('bleStart').disabled=true;
+ try{
+   const r=await post({op:'bleStart'});
+   if(!/^[0-9]{6}$/.test(String(r.pin)))throw Error('Плата не подтвердила запуск.');
+   $('blePin').hidden=false;$('blePin').textContent='Код сопряжения · '+r.pin;
+   bleCodeTimer=setTimeout(clearPin,300000);bleMsg('Жду включения Bluetooth LE…');
+   await bleWait(1600);await send({op:'status'})
+ }catch(e){bleMsg(e.message);$('bleStart').disabled=false}
+};
+function dropBLE(){
+ const dev=gattDevice;gattDevice=null;blePipe=null;bleTicket++;bleWorking=false;clearPin();
+ if(dev?.gatt?.connected)dev.gatt.disconnect();
+ $('bleTools').hidden=true;$('blePass').value='';$('bleText').value='';bleMsg('Связь по Bluetooth завершена.');
+ $('bleState').textContent='Отключено';$('bleStop').disabled=true
+}
+async function bleCall(op,fields={}){
+ const pipe=blePipe;if(!pipe)throw Error('Подключитесь к плате по Bluetooth.');
+ const seq=++bleSeq,buf=new TextEncoder().encode(JSON.stringify({...fields,op,seq})+'\n');
+ if(buf.length>1025)throw Error('Сократите команду до 1024 байт вместе со служебными полями.');
+ for(let i=0;i<buf.length;i+=20){
+   if(pipe!==blePipe)throw Error('Сеанс закрыт.');
+   await pipe.rx.writeValueWithResponse(buf.slice(i,i+20))
+ }
+ for(let i=0;i<40;i++){
+   await bleWait(70);
+   if(pipe!==blePipe)throw Error('Сеанс закрыт.');
+   const r=JSON.parse(new TextDecoder().decode(await pipe.tx.readValue()));
+   if(r.seq!==seq)continue;
+   if(!r.ok)throw Error(r.message||'Плата отклонила запрос.');
+   return r
+ }
+ throw Error('Нет ответа по Bluetooth. Проверьте состояние перед повтором.')
+}
+async function bleAction(op,fields={}){
+ if(bleWorking&&op!=='stop')return;
+ if(op==='stop'&&bleWorking){bleTicket++;while(bleWorking&&blePipe)await bleWait(35)}
+ const ticket=++bleTicket;bleWorking=true;
+ const list=op==='scan'||op==='wifi';
+ try{
+   let r=await bleCall(op,{...fields,list});
+   if(op==='wifi')$('blePass').value='';
+   while(ticket===bleTicket && (r.connecting||r.scanning||r.busy)){
+     bleMsg(r.connecting?'Подключаюсь к Wi-Fi…':r.scanning?'Ищу сети…':'Выполняю команду…');
+     await bleWait(900);if(ticket!==bleTicket)return;
+     r=await bleCall('status',{list})
+   }
+   if(ticket!==bleTicket)return;
+   if(list){
+     const names=[...(r.networks||[])];
+     while(r.more&&names.length<20){r=await bleCall('status',{list:true,offset:names.length});if(!r.networks?.length)break;names.push(...r.networks)}
+     $('bleNetworks').replaceChildren(new Option('Введите имя вручную',''),...names.map(n=>new Option(n,n)));
+     bleMsg((r.note||'Проверка завершена.')+(r.ip?' · '+r.ip:''))
+   }else{
+     let value=r.result||'';
+     for(let i=0;r.more&&i<32;i++){r=await bleCall('status',{offset:r.next});value+=r.result||''}
+     bleMsg(value||'Плата отвечает.')
+   }
+ }catch(e){bleMsg(e.message)}finally{bleWorking=false}
+}
+$('bleConnect').onclick=async()=>{
+ if(!navigator.bluetooth||gattDevice)return;
+ try{
+   const device=await navigator.bluetooth.requestDevice({filters:[{services:[bleUuid(0)]}]});
+   gattDevice=device;
+   device.addEventListener('gattserverdisconnected',()=>{if(gattDevice===device)dropBLE()},{once:true});
+   bleMsg('Подтвердите код в окне системы.');
+   const server=await device.gatt.connect(),svc=await server.getPrimaryService(bleUuid(0));
+   const rx=await svc.getCharacteristic(bleUuid(1)),tx=await svc.getCharacteristic(bleUuid(2));
+   await tx.readValue();
+   if(gattDevice!==device||!device.gatt.connected)return;
+   blePipe={rx,tx};$('bleTools').hidden=false;clearPin();
+   $('bleConnect').disabled=true;$('bleState').textContent='Подключено';$('bleStop').disabled=false;bleMsg('Подключено к Jarvice-C3. Можно менять Wi-Fi.')
+ }catch(e){
+   if(!gattDevice&&e.name==='NotFoundError'){bleMsg('Выбор отменён. Можно снова выбрать Jarvice-C3.');return}
+   dropBLE();bleMsg('Не удалось подключиться. Проверьте разрешение Bluetooth и код сопряжения.')}
+};
+$('bleStop').onclick=async()=>{
+ const attached=!!blePipe;dropBLE();
+ if(!attached)try{await post({op:'bleStop'})}catch(e){bleMsg(e.message)}
+};
+$('bleTest').onclick=()=>bleAction('run',{text:'Джарвис, проверка связи'});
+$('bleCancel').onclick=()=>bleAction('stop');
+$('bleAsk').onsubmit=e=>{e.preventDefault();bleAction('run',{text:$('bleText').value})};
+$('bleNetworks').onchange=()=>{$('bleSsid').value=$('bleNetworks').value};
+$('bleScan').onclick=()=>bleAction('scan');
+$('bleWifi').onsubmit=e=>{e.preventDefault();bleAction('wifi',{ssid:$('bleSsid').value,password:$('blePass').value})};
+window.addEventListener('pagehide',dropBLE);
+async function poll(){if(!document.hidden){if(await send({op:'status'})&&!$('submit').disabled&&(!wired||location.hash==='#connections'))await refresh()}setTimeout(poll,wired&&$('join').disabled?1400:$('submit').disabled?7000:3500)}signInReturn().finally(poll);
 </script></body></html>)page";

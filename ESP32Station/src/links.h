@@ -10,7 +10,7 @@ struct Endpoint {String id,label;char type=0;bool active=false;};
 struct Host {
   String id,name,note,connect;
   Endpoint dev[ports];
-  uint32_t seen=0,cursor=0,attempt=0,frames=0,played=0;
+  uint32_t seen=0,cursor=0,attempt=0,frames=0,played=0,invited=0;
   uint64_t seq=0;
   bool udp=false;
   sockaddr_in target={};
@@ -62,11 +62,22 @@ String change(JsonDocument& d){
   }
   return "Обновите список устройств.";
 }
+// A visitor has no audio permissions. A request only shows a prompt on its screen.
+String invite(JsonDocument& d){
+  String target=d["node"]|"";
+  for(auto &n:nodes)if(n.alive()&&!n.udp&&n.id==target){
+    n.invited=d["dismiss"]==true?0:millis();
+    return "";
+  }
+  return "Откройте сайт на выбранном устройстве.";
+}
 void status(JsonDocument& d) {
   d["winner"]=winner;
   auto rows=d.createNestedArray("nodes");
   for(auto &n:nodes)if(n.alive()){
     auto h=rows.createNestedObject();h["id"]=n.id;h["name"]=n.name;
+    h["browser"]=!n.udp;
+    if(n.invited && millis()-n.invited<45000)h["invited"]=true;
     h["note"]=n.note;h["frames"]=n.frames;h["played"]=n.played;h["connecting"]=n.connect;
     auto list=h.createNestedArray("dev");
     for(auto &p:n.dev)if(p.type){
@@ -176,7 +187,7 @@ String exchange(JsonDocument& d,const sockaddr_in *from){
     n.target=*from;n.seq=seq;
     n.frames=d["frames"]|n.frames;n.played=d["played"]|n.played;
   }
-  if(!n.alive())n.cursor=written;
+  if(!n.alive()){n.cursor=written;n.invited=0;}
   n.seen=now;
   if(n.connect.length() && (now-n.attempt>18000 || n.connect==(d["ack"]|"")))n.connect="";
   if(d["dev"].is<JsonArray>()){
