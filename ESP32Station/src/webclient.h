@@ -23,7 +23,7 @@ struct Https : Stream {
   ~Https(){close();}
   void close(){if(client){esp_http_client_cleanup(client);client=nullptr;}}
   bool open(const String& url,const String& auth="",const uint8_t *data=nullptr,size_t length=0,
-            const char *content="application/json", const char* extra=nullptr,bool claude=false) {
+            const char *content="application/json", const char* extra=nullptr,bool claude=false,int (*pull)(uint8_t*)=nullptr) {
     if(!url.startsWith("https://") || time(nullptr)<1700000000 || WiFi.status()!=WL_CONNECTED) return false;
     esp_http_client_config_t conf={};
     conf.url=url.c_str(); conf.crt_bundle_attach=esp_crt_bundle_attach;
@@ -41,16 +41,23 @@ struct Https : Stream {
       esp_http_client_set_header(client,"anthropic-version","2023-06-01");
     }else if(auth.length()) esp_http_client_set_header(client,"Authorization",auth.c_str());
     if(extra) esp_http_client_set_header(client,"X-Yandex-Music-Client",extra);
-    if(data) {
+    if(data || pull) {
       esp_http_client_set_method(client,HTTP_METHOD_POST);
       esp_http_client_set_header(client,"Content-Type",content);
     }
     if(esp_http_client_open(client,length)!=ESP_OK) return false;
     size_t done=0;
+    prefs::Ptr chunk(pull?new(std::nothrow) uint8_t[2048]:nullptr);
+    if(pull && !chunk)return false;
     while(done<length) {
-      int n=esp_http_client_write(client,(const char*)data+done,std::min(size_t(2048),length-done));
-      if(n<=0) return false;
-      done+=n;
+      int amount=pull?pull(chunk.get()):std::min(size_t(2048),length-done);
+      if(amount<=0 || size_t(amount)>length-done)return false;
+      auto cursor=(const char*)(pull?chunk.get():data+done);
+      while(amount>0){
+        int n=esp_http_client_write(client,cursor,amount);
+        if(n<=0)return false;
+        cursor+=n;amount-=n;done+=n;
+      }
     }
     if(esp_http_client_fetch_headers(client)<0) return false;
     code=esp_http_client_get_status_code(client);

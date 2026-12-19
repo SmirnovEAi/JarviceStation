@@ -10,9 +10,11 @@ void connectStored() {
 }
 void start() {
   WiFi.persistent(false);
-  WiFi.mode(WIFI_AP_STA);
+  bool known=prefs::get("ssid").length()>0;
+  WiFi.mode(known?WIFI_STA:WIFI_AP_STA);
+  WiFi.setSleep(false);  // Low-latency audio. Keep the radio awake on external power.
   WiFi.setAutoReconnect(true);
-  radio=WiFi.softAP("Jarvice-C3",AP_PASSWORD,1,0,3);
+  if(!known)radio=WiFi.softAP("Jarvice-C3",AP_PASSWORD,1,0,3);
   connectStored();
   configTime(0,0,"pool.ntp.org","time.cloudflare.com");
 }
@@ -30,7 +32,7 @@ String join(String ssid,String password) {
   WiFi.disconnect(false,false);
   WiFi.begin(ssid.c_str(),password.c_str());
   until=millis()+25000;
-  return notice="Проверяю подключение. При смене канала может потребоваться повторно открыть сеть Jarvice-C3.";
+  return notice="Проверяю подключение. При потере связи выберите Jarvice-C3 через 30 секунд.";
 }
 String scan() {
   if(until || scanning) return "Радиомодуль занят.";
@@ -54,9 +56,24 @@ void tick() {
              count?"Выберите сеть.":"Сети не найдены. Введите SSID вручную.";
     }
   }
-  if(!until)return;
+  static uint32_t lastGood=millis(),onlineSince=0;
+  if(WiFi.status()!=WL_CONNECTED)onlineSince=0;
+  else if(!onlineSince)onlineSince=millis();
+  if(radio && onlineSince && millis()-onlineSince>30000 && !until && !scanning && !WiFi.softAPgetStationNum()){
+    WiFi.softAPdisconnect(true);
+    radio=bool(WiFi.getMode()&WIFI_AP);
+  }
+  if(!until){
+    if(WiFi.status()==WL_CONNECTED || scanning)lastGood=millis();
+    else if(millis()-lastGood>24000){
+      lastGood=millis();
+      if(!radio)radio=WiFi.softAP("Jarvice-C3",AP_PASSWORD,1,0,3);
+      if(prefs::get("ssid").length()){WiFi.disconnect(false,false);connectStored();}
+    }
+    return;
+  }
   if(WiFi.status()==WL_CONNECTED && WiFi.SSID()==nextSsid && uint32_t(WiFi.localIP())) {
-    DynamicJsonDocument updated(8500);updated.set(prefs::values);
+    DynamicJsonDocument updated(8500);if(!updated.set(prefs::values)){notice="Не хватает памяти.";restore();return;}
     updated["ssid"]=nextSsid;updated["password"]=nextPass;
     if(prefs::save(updated)){
       until=0; nextSsid="";nextPass="";notice="Wi-Fi подключён. Настройки сохранены на ESP32.";
@@ -69,7 +86,7 @@ void status(JsonDocument& doc) {
   bool online=WiFi.status()==WL_CONNECTED;
   doc["wifi"]=online?WiFi.SSID():String("");
   doc["ip"]=online?WiFi.localIP().toString():String("");
-  doc["ap"]=radio;doc["connecting"]=until!=0;doc["scanning"]=scanning;
+  doc["rssi"]=online?WiFi.RSSI():0;doc["ap"]=radio;doc["connecting"]=until!=0;doc["scanning"]=scanning;
   doc["wifiNote"]=notice;
   auto list=doc.createNestedArray("networks");
   for(int i=0;i<count;i++)list.add(names[i]);

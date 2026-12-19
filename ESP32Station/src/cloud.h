@@ -90,12 +90,23 @@ String assistant(const String& question,bool gpt) {
 String executeCommand(const String& raw) {
   using namespace commands;
   String input=raw;
+  if(raw=="\x02"){
+    Https http;
+    bool uploaded=http.open("https://stt.api.cloud.yandex.net/speech/v1/stt:recognize?lang=ru-RU&format=lpcm&sampleRateHertz=8000",
+      "Api-Key "+get("speech"),nullptr,links::total,"application/octet-stream",nullptr,false,links::pull);
+    DynamicJsonDocument reply(3100);
+    if(uploaded && !deserializeJson(reply,http))input=reply["result"]|"";
+    else input="";
+    bool wake=!cancelled && commands::hasWake(input.c_str());
+    links::finish(wake);
+    if(!uploaded)return "Проверьте соединение с микрофоном, время и ключ SpeechKit.";
+    if(!wake)return "Жду обращения Джарвис.";
+  }
   if(raw=="\x01"){
     if(!get("speech").length())return "Укажите ключ SpeechKit.";
     input=recognize();
     if(!input.length())return "Нет распознанной речи. Проверьте INMP441, время, сеть и SpeechKit.";
-    const auto normalized=lower(input.c_str());
-    if(normalized.find("джарвис")!=0 && normalized.find("jarvis")!=0)return "Начните с имени Джарвис.";
+    if(!commands::hasWake(input.c_str()))return "Начните с имени Джарвис.";
   }
   auto action=parse(input.c_str());
   String tail(action.text.c_str());

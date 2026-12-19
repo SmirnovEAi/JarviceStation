@@ -65,4 +65,15 @@ inline Intent parse(string raw) {
     if (starts(text,p)) return {Music,rest(raw,strlen(p))};
   return {Unknown,text};
 }
+inline bool hasWake(const string& raw) {
+  string s=lower(rest(raw,0));
+  for(auto wake: {"джарвис","jarvis"}) {
+    if(starts(s,wake))return true;
+    if(s.compare(0,strlen(wake),wake)==0) {
+      auto kind=parse(raw).kind;
+      return kind==Gpt || kind==Code;
+    }
+  }
+  return false;
+}
 }

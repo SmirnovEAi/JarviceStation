@@ -32,6 +32,7 @@ bool start(bool mic=false) {
 }
 bool flush(){
   size_t written=0, bytes=used*sizeof(int16_t);
+  if(!cancelled && used)links::publish(samples,used);
   used=0;
   return !bytes || (i2s_write(port,samples,bytes,&written,pdMS_TO_TICKS(1000))==ESP_OK && written==bytes);
 }
@@ -48,7 +49,7 @@ bool frame(int left,int right,int hz) {
 }
 struct Output {
   bool ok=start();
-  ~Output(){ if(ok && !cancelled){flush();delay(35);} end(); }
+  ~Output(){ if(ok && !cancelled){flush();links::flushBurst();delay(35);} links::fill=0;end(); }
 };
 String tone() {
   Output out;
@@ -57,7 +58,7 @@ String tone() {
     int16_t v=9000*sin(2*PI*620*i/rate);
     if(!frame(v,v,rate))break;
   }
-  return "Тестовый сигнал передан на выход I²S.";
+  return "Тестовый сигнал передан на выбранные выходы и I²S.";
 }
 bool speech(Https& http){
   Output out; if(!out.ok) return false;

@@ -1,5 +1,6 @@
 #include <cassert>
 #include "commands.h"
+#include "first_voice.h"
 
 int main() {
     using namespace commands;
@@ -15,4 +16,25 @@ int main() {
     assert(parse("Джарвис, стоп музыка").kind == Stop);
     assert(parse("Джарвис, включи ДжарвисGPT").kind == Music);
     assert(parse("...").kind == Unknown);
+    assert(hasWake("Джарвис, проверка связи"));
+    assert(hasWake("JarvisCode test") && hasWake("ДжарвисGPT вопрос"));
+    assert(!hasWake("Включи Джарвис") && !hasWake("Джарвисон привет"));
+    VoiceRace r;
+    r.offer(2,1,1200,9600,4000);
+    r.offer(4,2,1600,0,4050); // Earlier speech, delayed report, still speaking.
+    assert(r.pick(4100)==-1);
+    r.offer(4,2,1800,16000,4250);
+    assert(r.pick(4260)==4);
+    r.list[4].handled=true; // No wake word on first source.
+    assert(r.pick(4330)==2);
+    r.accepted(4500);
+    r.offer(2,1,2000,9600,4700);
+    assert(r.pick(4701)==-1);
+    r.offer(6,3,1100,9600,6600);
+    assert(r.pick(6610)==6);
+    assert(r.pick(15000)==-1);
+    VoiceRace wrap;
+    wrap.offer(0,45,1500,20000,450);
+    wrap.offer(1,47,1300,20000,450);
+    assert(wrap.pick(451)==0);
 }

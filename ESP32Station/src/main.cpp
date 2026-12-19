@@ -1,7 +1,7 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <WiFi.h>
-#include <WebServer.h>
+#include "lan_private.h"
 #include <memory>
 #include <atomic>
 #include <time.h>
@@ -13,10 +13,7 @@
 #include "../../ESP32C3AudioBridge/network.h"
 
 std::atomic<bool> cancelled(false);
-#include "webclient.h"
-#include "audio.h"
 
-WebServer site(80);
 SemaphoreHandle_t guard;
 TaskHandle_t worker;
 bool busy=false;
@@ -29,6 +26,9 @@ const char *fields[]={"speech","music","OPENAI_API_KEY","OPENAI_MODEL","SMARTBOA
 void progress(const String& s){
   xSemaphoreTake(guard,portMAX_DELAY);result=s;xSemaphoreGive(guard);
 }
+#include "webclient.h"
+#include "links.h"
+#include "audio.h"
 #include "cloud.h"
 
 void commandsTask(void*) {
@@ -71,11 +71,12 @@ String handle(JsonDocument& d){
     if(commands::parse(text.c_str()).kind==commands::Stop){cancelled=true;result="Остановлено.";return "";}
     if(busy || wifiSetup::until || wifiSetup::scanning)return "Плата занята.";
     if(!worker)return "Не удалось запустить задачу команд.";
+    if(uint8_t(text[0])<32)return "Проверьте команду.";
     launch(text);
   }else if(op=="stop"){cancelled=true;result="Остановлено.";}
   else if(op=="keys"){
     if(busy || wifiSetup::until)return "Дождитесь завершения операции.";
-    DynamicJsonDocument next(8500);next.set(prefs::values);
+    DynamicJsonDocument next(8500);if(!next.set(prefs::values))return "Не хватает памяти для изменения.";
     for(auto name:fields){
       if(!d["values"].containsKey(name))continue;
       String value=d["values"][name]|"";value.trim();
@@ -90,6 +91,10 @@ String handle(JsonDocument& d){
       String msg=wifiSetup::join(d["ssid"]|"",d["password"]|"");
       if(!wifiSetup::until)return msg;
     }
+  }else if(op=="route"){
+    if(busy || wifiSetup::until)return "Дождитесь завершения операции.";
+    links::syncRing();
+    return links::change(d);
   }else if(op=="btScan" || op=="btPair" || op=="btOff"){
     if(!lastBt)return "Передатчик не подключён.";
     if(op=="btPair"){
@@ -102,9 +107,22 @@ String handle(JsonDocument& d){
   return "";
 }
 String control(const char* input){
-  DynamicJsonDocument d(6500);
+  size_t capacity=strstr(input,"\"peers\"")?10000:6500;
+  if(strstr(input,"\"op\":\"node\"") || strstr(input,"\"op\": \"node\""))
+    capacity=std::max(size_t(2304),strlen(input)+1450);
+  DynamicJsonDocument d(capacity);
   if(deserializeJson(d,input))return R"({"ok":false,"message":"Проверьте JSON."})";
   if(xSemaphoreTake(guard,pdMS_TO_TICKS(2500))!=pdTRUE)return R"({"ok":false,"message":"Плата занята."})";
+  if(d["op"]=="node" || d["op"]=="peers"){
+    String response;
+    if(d["op"]=="node")response=links::exchange(d,nullptr);
+    else {
+      d.clear();d["ok"]=true;links::status(d);response=d.overflowed()?String(""):jsonString(d);
+    }
+    xSemaphoreGive(guard);
+    if(!response.length())return R"({"ok":false,"message":"Слишком много устройств."})";
+    return response;
+  }
   String err=handle(d);
   d.clear();d["ok"]=!err.length();
   if(err.length()) d["message"]=err;
@@ -134,13 +152,7 @@ void stationUsb(const char* encoded){
 #define JARVICE_STATION_USB
 #include "../../ESP32C3AudioBridge/storage.h"
 
-bool allowed() {
-  site.sendHeader("Cache-Control","no-store");
-  site.sendHeader("X-Frame-Options","DENY");
-  if(site.client().localIP()!=WiFi.softAPIP()){site.send(403);return false;}
-  if(site.authenticate("admin",ADMIN_PASSWORD))return true;
-  site.requestAuthentication();return false;
-}
+#include "portal.h"
 void setup(){
   Serial.begin(115200);Serial1.begin(115200,SERIAL_8N1,0,1);
   pinMode(9,INPUT_PULLUP);
@@ -151,26 +163,19 @@ void setup(){
   wifiSetup::start();
   xTaskCreate(commandsTask,"station",16384,nullptr,1,&worker);
   xTaskCreate(storageTask,"usb",8192,nullptr,1,nullptr);
-  static const char* headers[]={"X-SmartBoard"};site.collectHeaders(headers,1);
-  site.on("/",HTTP_GET,[]{if(allowed())site.send_P(200,"text/html; charset=utf-8",PAGE);});
-  site.on("/station",HTTP_POST,[]{
-    if(!allowed())return;
-    if(site.header("X-SmartBoard")!="1"){site.send(403);return;}
-    if(site.arg("plain").length()>7200){site.send(413);return;}
-    site.send(200,"application/json; charset=utf-8",control(site.arg("plain").c_str()));
-  });
-  site.begin();
+  portal::start();links::begin();
 }
 void loop(){
   if(!guard){delay(500);return;}
-  site.handleClient();
+  portal::tick();links::tick();
   static bool pushed=true;
   xSemaphoreTake(guard,portMAX_DELAY);
   readBt();
   wifiSetup::tick();
   bool down=digitalRead(9)==LOW;
   if(down && !pushed && !busy && worker && !wifiSetup::until)launch("\x01");
+  if(!busy && worker && !wifiSetup::until && !wifiSetup::scanning && links::prepare())launch("\x02");
   pushed=down;
   xSemaphoreGive(guard);
-  delay(4);
+  delay(2);
 }

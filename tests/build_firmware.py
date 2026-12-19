@@ -37,8 +37,11 @@ def build(profile):
                 target = root / directory
                 target.mkdir()
                 for path in (source / directory).iterdir():
-                    if path.suffix in (".cpp", ".h") and path.name not in ("secrets.h", "vpn.h"):
+                    if path.suffix in (".cpp", ".h") and path.name not in ("secrets.h", "vpn.h", "lan_private.h"):
                         shutil.copy(path, target)
+            (root / "include/lan_private.h").write_text(
+                'const char lanCert[]="ci", lanKey[]="ci"; const uint8_t audioKey[32]={0};\n'
+            )
             fixture = (root / "include/secrets.example.h").read_text()
             fixture = fixture.replace("REPLACE_WITH_LONG_RANDOM_KEY", "ci-only-board-fixture-123456")
             fixture = fixture.replace("REPLACE_WITH_DIFFERENT_PASSWORD", "ci-only-password")

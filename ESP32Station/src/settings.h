@@ -84,8 +84,8 @@ inline bool save(JsonDocument& next) {
   if(!encoded.length()) return false;
   File f=LittleFS.open(staged,"w");
   if(!f || f.print(encoded)!=encoded.length()) return false;
-  f.close();
-  DynamicJsonDocument check(8500);
+  f.close();data.reset();encoded=String();
+  DynamicJsonDocument check(std::min(size_t(8500),next.memoryUsage()+512));
   if(!read(staged,label,check) || check.as<JsonVariant>()!=next.as<JsonVariant>()
       || !LittleFS.rename(staged,file)) return false;
   values=std::move(check); return true;
