@@ -37,7 +37,7 @@ export SMARTBOARD_ADMIN_PASSWORD
 | [services](services/README.md) | Авторизация, хранилище, агент ПК и фоновая загрузка модели в semantic.py |
 | [utils](utils/README.md) | Транспорт, VPN и настройки |
 | [dashboard](dashboard/README.md) | Веб-панель, микрофон, управление ролями |
-| board_storage.py | USB 115200, HKDF и AES-GCM для настроек, контрольная сверка до и после записи |
+| board_storage.py | USB 115200, HKDF и AES-GCM для настроек, контрольная сверка до и после записи. Для нативного USB-аудио C3 предусмотрен отдельный режим station_audio с увеличенным буфером до 4096 байт |
 | commands.py | Точное совпадение, аргумент после фразы и разрешение неоднозначностей |
 | [services/speech.py](services/README.md#озвучка-ответов-gpt) | Русская речь через macOS, остановка и пауза ввода на время ответа |
 | speech_session.py | Vosk, сравнение голосов, срок обращения 12 секунд между репликами |

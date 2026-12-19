@@ -36,6 +36,7 @@ void progress(const String& s){
 #include "tunnel.h"
 #include "webclient.h"
 #include "station_vpn.h"
+#include "speech_access.h"
 #include "links.h"
 #include "audio.h"
 #include "chatgpt.h"
@@ -52,7 +53,10 @@ void commandsTask(void*) {
     String answer;
     sent=false;lastKind=events::Unknown;
     if(text[0]>=3 && text[0]<=tunnel::importOp)portal::pauseTLS();
-    if(text[0]=='\x03'){
+    if(text[0]==speechAccess::checkOp){
+      lastKind=events::Config;
+      answer=speechAccess::verify(text[1]=='a',sent);
+    }else if(text[0]=='\x03'){
       lastKind=events::ChatLogin;
       answer=chat::exchange(text.substring(1));sent=!answer.length();
       if(sent){chat::modelCache="";answer="Вход в ChatGPT подтверждён.";}
@@ -80,7 +84,7 @@ void commandsTask(void*) {
     if(lastKind==events::MusicCheck)checkedMusic=sent?1:-1;
     if(lastKind!=events::Unknown){
       auto phase=cancelled?events::Failed:sent?events::Done:events::Started;
-      if(!sent && (lastKind==events::MusicCheck||lastKind==events::ChatCheck||lastKind==events::ChatLogin||lastKind==events::ChatLogout||lastKind==events::Assistant||lastKind==events::Alice||lastKind==events::Vpn))phase=events::Failed;
+      if(!sent && (text[0]==speechAccess::checkOp||lastKind==events::MusicCheck||lastKind==events::ChatCheck||lastKind==events::ChatLogin||lastKind==events::ChatLogout||lastKind==events::Assistant||lastKind==events::Alice||lastKind==events::Vpn))phase=events::Failed;
       events::add(lastKind,phase);events::save();
     }
     completion=millis();busy=false;
@@ -138,6 +142,13 @@ String handle(JsonDocument& d){
       if(input.length()>subscription::maxManual)return "Слишком длинная ссылка или профиль.";
       launch(String(tunnel::importOp)+input);
     }else return "Неизвестное действие VPN.";
+  }else if(op=="checkSpeech"){
+    if(busy||!worker||wifiSetup::until||wifiSetup::scanning)return "Плата занята.";
+    if(WiFi.status()!=WL_CONNECTED || time(nullptr)<1700000000)return "Для проверки нужны Wi-Fi и точное время.";
+    if(d["source"]!="alice" && d["source"]!="speech")return "Выберите ключ для проверки.";
+    bool useAlice=d["source"]=="alice";
+    if(!prefs::get(speechAccess::field(useAlice)).length())return "Сохраните ключ в «Интеграциях».";
+    launch(String(speechAccess::checkOp)+(useAlice?"a":"s"));
   }else if(op=="musicCheck"){
     if(busy||!worker||wifiSetup::until||wifiSetup::scanning)return "Плата занята.";
     launch(String(char(7)));
@@ -185,6 +196,7 @@ String handle(JsonDocument& d){
        (next["HA_URL"]!=prefs::values["HA_URL"] && !d["values"].containsKey("HA_TOKEN")))
       return "При изменении адреса задайте ключ этого сервера.";
     if(!prefs::save(next))return "Плата не подтвердила сохранение.";
+    if(d["values"].containsKey(speechAccess::field(speechAccess::aliceKey())))speechAccess::status=0;
     checkedMusic=0;services::spotifyAccess="";events::add(events::Config,events::Done);events::save();
   }else if(op=="wifi" || op=="scan"){
     if(busy || wifiSetup::until || wifiSetup::scanning)return "Устройство занято.";
@@ -210,9 +222,9 @@ String handle(JsonDocument& d){
   }else if(op!="status")return "Неизвестная операция.";
   return "";
 }
-String control(const char* input,bool secure=true){
+String control(const char* input,bool secure=true,bool cable=false){
   size_t capacity=strstr(input,"\"peers\"")?10000:6500;
-  if(strstr(input,"\"op\":\"node\"") || strstr(input,"\"op\": \"node\""))
+  if((cable && strstr(input,"\"usbNode\"")) || strstr(input,"\"op\":\"node\"") || strstr(input,"\"op\": \"node\""))
     capacity=std::max(size_t(2304),strlen(input)+1450);
   DynamicJsonDocument d(capacity);
   if(deserializeJson(d,input))return R"({"ok":false,"message":"Проверьте JSON."})";
@@ -238,9 +250,9 @@ String control(const char* input,bool secure=true){
     }else events::exportList(d);
     String reply=jsonString(d);xSemaphoreGive(guard);return reply;
   }
-  if(d["op"]=="node" || d["op"]=="peers"){
+  if(d["op"]=="node" || d["op"]=="peers" || (cable && d["op"]=="usbNode")){
     String response;
-    if(d["op"]=="node")response=links::exchange(d,nullptr);
+    if(d["op"]=="node" || d["op"]=="usbNode")response=links::exchange(d,nullptr,d["op"]=="usbNode");
     else {
       if(secure && d["visit"]==true && d["id"].is<const char*>()){
         // Register only a display name. The owner must opt into audio locally.
@@ -261,6 +273,8 @@ String control(const char* input,bool secure=true){
     d["provider"]=alice::selected()?"alice":"openai";
     d["planCheck"]=checkedPlan;d["musicCheck"]=checkedMusic;
     d["clockOK"]=time(nullptr)>1700000000;
+    d["sttCode"]=speechAccess::status.load();
+    d["sttSource"]=speechAccess::aliceKey()?"alice":"speech";
     if(!busy)netCheck.report(d);
     d["chatgpt"]=profile::connected.load()?"saved":profile::damaged?"error":profile::legacy&&!profile::loggedOut?"legacy":"empty";
     d["board"]="ESP32-C3";d["heap"]=ESP.getFreeHeap();d["largest"]=ESP.getMaxAllocHeap();d["storage"]=prefs::mounted;d["busy"]=busy;
@@ -289,7 +303,7 @@ void stationUsb(const char* encoded){
     xSemaphoreGive(guard);
     Serial.println(ok?"CFG OK":"CFG ERROR IMPORT");return;
   }
-  auto payload=control((char*)bytes.get());
+  auto payload=control((char*)bytes.get(),true,true);
   String response=prefs::b64((const uint8_t*)payload.c_str(),payload.length());
   Serial.print("CFG DATA ");Serial.println(response);
 }
@@ -298,6 +312,8 @@ void stationUsb(const char* encoded){
 
 #include "portal.h"
 void setup(){
+  // A 2048-byte PCM block expands twice (JSON and CFG Base64).
+  Serial.setRxBufferSize(4096);
   Serial.begin(115200);Serial1.begin(115200,SERIAL_8N1,0,1);
   pinMode(9,INPUT_PULLUP);
   if(strlen(BOARD_KEY)<20 || strlen(ADMIN_PASSWORD)<12 || strlen(AP_PASSWORD)<12 ||

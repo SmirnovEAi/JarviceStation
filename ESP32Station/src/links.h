@@ -12,9 +12,9 @@ struct Host {
   Endpoint dev[ports];
   uint32_t seen=0,cursor=0,attempt=0,frames=0,played=0,invited=0;
   uint64_t seq=0;
-  bool udp=false;
+  bool udp=false,usb=false,listening=false,hearing=false,inputError=false;
   sockaddr_in target={};
-  bool alive()const{return id.length() && millis()-seen<16000;}
+  bool alive()const{return id.length() && seen && millis()-seen<16000;}
   bool plays()const{
     if(alive())for(auto &p:dev)if(p.type=='o' && p.active)return true;
     return false;
@@ -38,14 +38,14 @@ String change(JsonDocument& d){
   for(auto &n:nodes)if(n.alive() && n.id==host){
     for(auto &p:n.dev)if(p.type && p.id==device){
       if(p.type=='b'){
-        if(!n.udp)return "Bluetooth подключается в системе.";
+        if(!n.udp&&!n.usb)return "Bluetooth подключается в системе.";
         if(n.connect.length())return "Подключение уже выполняется.";
         n.connect=p.id;n.attempt=millis();return "";
       }
       if(p.type=='c')return "Уже подключено.";
       if(!d["enable"].is<bool>())return "Проверьте выбор.";
       bool enable=d["enable"];
-      if(p.type=='i' && enable && !prefs::get("speech").length())return "Сначала задайте ключ SpeechKit в «Интеграции».";
+      if(p.type=='i' && enable && !speechAccess::configured())return "Сначала задайте ключ SpeechKit в «Интеграции».";
       if(p.active==enable)return "";
       String key=n.id+"."+p.id;
       size_t need=std::min(size_t(8500),prefs::values.memoryUsage()+JSON_ARRAY_SIZE(48)+128);
@@ -65,7 +65,7 @@ String change(JsonDocument& d){
 // A visitor has no audio permissions. A request only shows a prompt on its screen.
 String invite(JsonDocument& d){
   String target=d["node"]|"";
-  for(auto &n:nodes)if(n.alive()&&!n.udp&&n.id==target){
+  for(auto &n:nodes)if(n.alive()&&!n.udp&&!n.usb&&n.id==target){
     n.invited=d["dismiss"]==true?0:millis();
     return "";
   }
@@ -76,7 +76,11 @@ void status(JsonDocument& d) {
   auto rows=d.createNestedArray("nodes");
   for(auto &n:nodes)if(n.alive()){
     auto h=rows.createNestedObject();h["id"]=n.id;h["name"]=n.name;
-    h["browser"]=!n.udp;
+    h["browser"]=!n.udp&&!n.usb;
+    if(n.usb)h["usb"]=true;
+    if(n.listening)h["listening"]=true;
+    if(n.hearing)h["hearing"]=true;
+    if(n.inputError)h["inputError"]=true;
     if(n.invited && millis()-n.invited<45000)h["invited"]=true;
     h["note"]=n.note;h["frames"]=n.frames;h["played"]=n.played;h["connecting"]=n.connect;
     auto list=h.createNestedArray("dev");
@@ -165,7 +169,7 @@ String clipped(const char *s,size_t limit){
   while(limit && (uint8_t(s[limit])&0xc0)==0x80)--limit;
   return String(s).substring(0,limit);
 }
-String exchange(JsonDocument& d,const sockaddr_in *from){
+String exchange(JsonDocument& d,const sockaddr_in *from,bool usb=false){
   String id=d["id"]|"";if(!valid(id))return "";
   int index=-1,empty=-1;
   uint32_t now=millis();
@@ -175,19 +179,23 @@ String exchange(JsonDocument& d,const sockaddr_in *from){
   }
   if(index<0){
     if(empty<0)return "";
-    index=empty;nodes[index]=Host();nodes[index].id=id;nodes[index].udp=from!=nullptr;
+    index=empty;nodes[index]=Host();nodes[index].id=id;nodes[index].udp=from!=nullptr;nodes[index].usb=usb;
     nodes[index].cursor=written;
     for(int j=0;j<ports;j++)race.list[index*ports+j]=VoiceRace::Entry();
   }
   Host &n=nodes[index];
-  if(n.udp!=(from!=nullptr))return "";
+  // The same native audio client can move between cable and LAN. A browser
+  // cannot claim a native client's routes by copying its ID.
+  if((n.udp||n.usb)!=(from!=nullptr||usb) && n.alive())return "";
   if(from){
     uint64_t seq=d["seq"]|uint64_t(0);
     if(!seq || seq<=n.seq)return "";
     n.target=*from;n.seq=seq;
     n.frames=d["frames"]|n.frames;n.played=d["played"]|n.played;
   }
-  if(!n.alive()){n.cursor=written;n.invited=0;}
+  if(!n.alive() || n.usb!=usb || n.udp!=(from!=nullptr)){n.cursor=written;n.invited=0;}
+  n.usb=usb;n.udp=from!=nullptr;
+  n.listening=d["listening"]==true;n.hearing=d["hearing"]==true;n.inputError=d["inputError"]==true;
   n.seen=now;
   if(n.connect.length() && (now-n.attempt>18000 || n.connect==(d["ack"]|"")))n.connect="";
   if(d["dev"].is<JsonArray>()){
@@ -196,7 +204,7 @@ String exchange(JsonDocument& d,const sockaddr_in *from){
     int j=0;
     for(JsonArray item:d["dev"].as<JsonArray>()){
       String device=item[0]|"",kind=item[2]|"";
-      if(!valid(device)||kind.length()!=1||!strchr(from?"iobc":"io",kind[0]))continue;
+      if(!valid(device)||kind.length()!=1||!strchr((from||usb)?"iobc":"io",kind[0]))continue;
       if(j==ports)break;
       auto &p=n.dev[j];
       if(p.id!=device || p.type!=kind[0])race.list[index*ports+j]=VoiceRace::Entry();
@@ -225,7 +233,9 @@ String exchange(JsonDocument& d,const sockaddr_in *from){
     if(e.handled && e.clip && e.clip!=current)discard.add(e.clip);
   }
   auto selectedIds=d.createNestedArray("use");
-  for(auto &p:n.dev)if(p.active)selectedIds.add(p.id);
+  // Keep the route selection, but stop actual recording while STT cannot run.
+  const bool canListen=speechAccess::available();
+  for(auto &p:n.dev)if(p.active && (p.type!='i'||canListen))selectedIds.add(p.id);
   if(n.connect.length())d["connect"]=n.connect;
   d["pause"]=busy && source<0;
   if(request){d["take"]=current;d["offset"]=offset+received;d["mic"]=n.dev[source%ports].id;}
@@ -285,7 +295,7 @@ void tick(){
   if(out.length())sendTo(from,(const uint8_t*)out.c_str(),out.length());
 }
 bool prepare(){
-  if(!prefs::get("speech").length())return false;
+  if(!speechAccess::available())return false;
   int id=race.pick(millis());if(id<0)return false;
   auto &node=nodes[id/ports];auto &dev=node.dev[id%ports];
   auto &clip=race.list[id];clip.handled=true;

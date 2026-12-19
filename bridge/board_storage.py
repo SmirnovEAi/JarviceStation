@@ -43,7 +43,7 @@ class BoardStorage:
         with self.lock:
             self.port.close()
 
-    def request(self, operation, payload=b""):
+    def request(self, operation, payload=b"", *, station_audio=False):
         line = b"\nCFG " + operation + b" " + self.key + (b" " + payload if payload else b"") + b"\n"
         with self.lock:
             try:
@@ -52,7 +52,10 @@ class BoardStorage:
                     # The USB driver can pulse reset at open. Let the firmware start.
                     time.sleep(2)
                 self.port.reset_input_buffer()
-                if payload:
+                if station_audio and operation == b"STATION" and len(line) <= 4096:
+                    # Only C3 station USB audio has the larger native CDC receive queue.
+                    self.port.write(line)
+                elif payload:
                     for offset in range(0, len(line), 64):
                         self.port.write(line[offset:offset + 64])
                         self.port.flush()
@@ -63,7 +66,10 @@ class BoardStorage:
                 deadline = time.monotonic() + (30 if operation == b"INIT" else 5)
                 pending = bytearray()
                 while time.monotonic() < deadline:
-                    pending.extend(self.port.read_until(b"\n", AUTH_LIMIT + 32))
+                    if station_audio:
+                        pending.extend(self.port.read(max(1, min(8192, self.port.in_waiting))))
+                    else:
+                        pending.extend(self.port.read_until(b"\n", AUTH_LIMIT + 32))
                     if len(pending) > AUTH_LIMIT + 32:
                         raise StorageError("Плата вернула слишком длинный ответ.")
                     if pending.endswith(b"\n"):

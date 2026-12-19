@@ -3,7 +3,7 @@
 #include "alice.h"
 using prefs::get;
 String recognize() {
-  if(!get("speech").length())return "";
+  if(!speechAccess::configured())return "";
   if(WiFi.status()!=WL_CONNECTED || time(nullptr)<1700000000)return "";
   // Fixed maximum recording in RAM. No microphone data is written to flash.
   const int capacity=64000;
@@ -23,8 +23,7 @@ String recognize() {
   if(samples<2000 || cancelled)return "";
   progress("Шлю запись в SpeechKit…");
   Https http;
-  if(!http.open("https://stt.api.cloud.yandex.net/speech/v1/stt:recognize?lang=ru-RU&format=lpcm&sampleRateHertz=8000",
-     "Api-Key "+get("speech"),(uint8_t*)pcm.get(),samples*2,"application/octet-stream"))return "";
+  if(!speechAccess::recognize(http,(uint8_t*)pcm.get(),samples*2))return "";
   pcm.reset();
   DynamicJsonDocument res(2048);
   if(deserializeJson(res,http))return "";
@@ -107,18 +106,23 @@ String executeCommand(const String& raw) {
   String input=raw;
   if(raw=="\x02"){
     Https http;
-    bool uploaded=http.open("https://stt.api.cloud.yandex.net/speech/v1/stt:recognize?lang=ru-RU&format=lpcm&sampleRateHertz=8000",
-      "Api-Key "+get("speech"),nullptr,links::total,"application/octet-stream",nullptr,false,links::pull);
+    bool uploaded=speechAccess::recognize(http,nullptr,links::total,links::pull);
     DynamicJsonDocument reply(3100);
     if(uploaded && !deserializeJson(reply,http))input=reply["result"]|"";
     else input="";
     bool wake=!cancelled && commands::hasWake(input.c_str());
     links::finish(wake);
-    if(!uploaded)return "Проверьте соединение с микрофоном, время и ключ SpeechKit.";
+    if(!uploaded){
+      if(WiFi.status()!=WL_CONNECTED)return "ESP32 потеряла Wi-Fi. Проверьте сеть в верхней панели.";
+      if(http.code==401||http.code==403)return speechAccess::error(http.code);
+      if(http.code==429)return "SpeechKit временно ограничил запросы. Повторите позже.";
+      return "Не удалось передать речь. Проверьте соединение с микрофоном и доступность SpeechKit.";
+    }
+    if(!input.length())return "SpeechKit не распознал речь. Проверьте выбранный микрофон.";
     if(!wake)return "Жду обращения Джарвис.";
   }
   if(raw=="\x01"){
-    if(!get("speech").length())return "Укажите ключ SpeechKit.";
+    if(!speechAccess::configured())return "Укажите ключ SpeechKit.";
     input=recognize();
     if(!input.length())return "Нет распознанной речи. Проверьте INMP441, время, сеть и SpeechKit.";
     if(!commands::hasWake(input.c_str()))return "Начните с имени Джарвис.";

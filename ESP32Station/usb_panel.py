@@ -6,6 +6,7 @@ import hmac
 import json
 import os
 import re
+import signal
 import threading
 import time
 from serial.tools.list_ports import comports
@@ -61,7 +62,7 @@ class UsbLink:
                 self.board.close()
                 self.board = None
 
-    def request(self, operation, payload):
+    def request(self, operation, payload, *, audio=False):
         with self.lock:
             try:
                 path = detect(self.device) if self.device else self.path
@@ -73,6 +74,8 @@ class UsbLink:
                         # macOS opens USB Serial/JTAG with both lines asserted.
                         # Deasserting them in sequence can reset a running C3.
                         self.board.port.dtr = self.board.port.rts = True
+                if audio:
+                    return self.board.request(operation, payload, station_audio=True)
                 return self.board.request(operation, payload)
             except (StorageError, OSError):
                 self.close()
@@ -115,9 +118,10 @@ class Panel(BaseHTTPRequestHandler):
 
     def route(self):
         host = self.headers.get("Host")
-        if host not in HOSTS:
+        if host not in getattr(self.server, "hosts", HOSTS):
             return self.reply(403)
-        if self.command == "POST" and self.headers.get("Origin", "http://" + host) != "http://" + host:
+        origin = getattr(self.server, "scheme", "http") + "://" + host
+        if self.command == "POST" and self.headers.get("Origin", origin) != origin:
             return self.reply(403)
         if not hmac.compare_digest(self.headers.get("Authorization", "").encode(), self.server.auth):
             return self.reply(401)
@@ -168,7 +172,36 @@ if __name__ == "__main__":
     with LocalPanel(("127.0.0.1", 8787), Panel) as httpd:
         httpd.auth = b"Basic " + base64.b64encode(b"admin:" + password)
         httpd.board = UsbLink(key, args.port, device)
+        done = threading.Event()
+        threads = []
+
+        def start_worker(fn):
+            task = threading.Thread(target=fn, args=(done,), daemon=True)
+            task.start()
+            threads.append(task)
+
+        def present():
+            try:
+                return bool(detect(device)) if device else Path(args.port).exists()
+            except (StorageError, OSError):
+                return False
+
+        def terminate(*_):
+            raise SystemExit(0)
+
+        signal.signal(signal.SIGTERM, terminate)
         try:
+            if sys.platform == "darwin" and device:
+                from usb_host import UsbName
+                host = UsbName(httpd, Panel, ROOT / "include/lan_private.h", present)
+                start_worker(host.watch)
+                if (PIN.parent / "audio-node.json").exists():
+                    from usb_audio import AudioSocket
+                    audio = AudioSocket(PIN.parent / "audio.sock", httpd.board, present)
+                    start_worker(audio.watch)
             httpd.serve_forever()
         finally:
+            done.set()
+            for task in threads:
+                task.join(timeout=3)
             httpd.board.close()

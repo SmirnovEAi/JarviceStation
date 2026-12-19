@@ -1,4 +1,4 @@
-"""Audio-only LAN peripheral. No transcription, command parsing, web server or service keys."""
+"""Audio-only LAN/USB peripheral. No transcription, command parsing, web server or service keys."""
 import argparse
 from array import array
 import base64
@@ -101,6 +101,8 @@ class Audio:
         self.pending = None
         self.ack = ""
         self.last_frame = None
+        self.signal = {}
+        self.denied = set()
         self.frames = self.played = 0
         self.rescan()
 
@@ -154,18 +156,29 @@ class Audio:
             stream = self.sd.RawOutputStream(device=index, channels=1, samplerate=22050,
                                               dtype="int16", callback=output, latency="high")
         elif kind == "i" and self.allow:
+            self.signal[uid] = monotonic()
             def capture(data, frames, timing, status):
+                now = monotonic()
+                pcm = bytes(data)
+                if pcm.strip(b"\0"):
+                    self.signal[uid] = now
                 if not self.paused and uid in self.clips:
-                    self.clips[uid].feed(bytes(data), monotonic())
+                    self.clips[uid].feed(pcm, now)
             self.clips[uid] = Clip()
             stream = self.sd.RawInputStream(device=index, channels=1, samplerate=8000,
                                              blocksize=400, dtype="int16", callback=capture)
         else:
             return
+        try:
+            stream.start()
+        except Exception:
+            stream.close()
+            raise
         self.streams[uid] = stream
-        stream.start()
+        self.denied.discard(uid)
 
     def select(self, use):
+        self.denied.intersection_update(use)
         for uid in list(self.streams):
             if uid not in use or uid not in self.devices or not self.streams[uid].active:
                 self.streams.pop(uid).close()
@@ -180,6 +193,8 @@ class Audio:
             except (self.sd.PortAudioError, ValueError):
                 self.clips.pop(uid, None)
                 self.buffers.pop(uid, None)
+                if self.devices[uid][1] == "i":
+                    self.denied.add(uid)
                 self.note = "Нет доступа к аудиоустройству"
 
     def playback(self, data):
@@ -209,15 +224,17 @@ class Audio:
             self.ack = ""
         self.select(r.get("use", []))
 
-    def report(self, last, now):
-        r = {}
+    def report(self, last, now, block=840):
+        r = dict(listening=bool(self.clips), hearing=any(c.number for c in self.clips.values()),
+                 inputError=bool(getattr(self, "denied", None)) or
+                 any(now - getattr(self, "signal", {}).get(uid, now) > 4 for uid in self.clips))
         mic = last.get("mic")
         clip = self.clips.get(mic)
         if clip and clip.ready and last.get("take") == clip.number:
             pos = last.get("offset", 0)
             if 0 <= pos < len(clip.data):
                 r.update(clip=clip.number, offset=pos,
-                         data=base64.b64encode(clip.data[pos:pos + 840]).decode())
+                         data=base64.b64encode(clip.data[pos:pos + block]).decode())
                 return r
         r["dev"] = [[uid, title, kind] for uid, (title, kind, _) in self.devices.items()]
         r["voice"] = [[uid, c.number, max(0, int((now-c.started)*1000)), len(c.data) if c.ready else 0]
@@ -230,7 +247,39 @@ def packet_bytes(data):
     return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
 
 
-def serve(config, audio, addr):
+def serve_usb(config, audio, path):
+    """The local socket is created only by the USB panel in a private directory."""
+    info = path.parent.stat()
+    if info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise OSError("Private audio directory required")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as channel:
+        channel.settimeout(5)
+        channel.connect(str(path))
+        audio.last_frame = None
+        last = {}
+        frame = 0
+        with channel.makefile("rb") as incoming:
+            while True:
+                audio.tick()
+                msg = audio.report(last, monotonic(), block=1800)
+                msg.update(id=config["id"], name=config["name"][:20])
+                channel.sendall(packet_bytes(msg) + b"\n")
+                raw = incoming.readline(15000)
+                if not raw.endswith(b"\n"):
+                    return
+                last = json.loads(raw)
+                if not last.get("ok"):
+                    return
+                audio.control(last)
+                if last.get("pcm"):
+                    data = base64.b64decode(last["pcm"], validate=True)
+                    audio.playback(b"P" + struct.pack("<I", frame) + data)
+                    frame = (frame + 1) % 2**32
+                if not last.get("take") and not last.get("pcm"):
+                    sleep(.065 if audio.buffers or audio.clips else .6)
+
+
+def serve(config, audio, addr, cable=None):
     cipher = AESGCM(bytes.fromhex(config["key"]))
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.settimeout(1.2)
@@ -244,6 +293,8 @@ def serve(config, audio, addr):
         pending = deque(maxlen=12)
         s.settimeout(0.03)
         while monotonic() - last_reply < 5:
+            if cable and cable.exists():
+                return
             audio.tick()
             now = monotonic()
             if now >= next_send:
@@ -279,10 +330,28 @@ def main():
     args = parser.parse_args()
     config = json.loads(args.config.read_text())
     audio = Audio(config, args.config.parent / "paired")
+    cable = args.config.parent / "audio.sock"
     while True:
-        for host in (config["host"], config["fallback"]):
+        if cable.exists() and hasattr(socket, "AF_UNIX"):
             try:
-                serve(config, audio, host)
+                serve_usb(config, audio, cable)
+            except (OSError, ValueError):
+                pass
+            finally:
+                audio.select([])
+            sleep(.25)
+        for host in (config["host"], config["fallback"]):
+            if cable.exists() and hasattr(socket, "AF_UNIX"):
+                # Probe stale sockets without losing Wi-Fi failover.
+                try:
+                    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+                        probe.settimeout(.3)
+                        probe.connect(str(cable))
+                    break
+                except OSError:
+                    pass
+            try:
+                serve(config, audio, host, cable if not cable.exists() else None)
             except (OSError, ValueError):
                 pass
             finally:

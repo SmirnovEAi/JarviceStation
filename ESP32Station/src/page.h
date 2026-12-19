@@ -28,16 +28,40 @@ nav{margin-top:16px}nav a{padding:6px 10px;background:#dbe8df;border-radius:9px;
 #keys>button{grid-column:1/-1}#keys details button{font-size:14px}
 #log{font-size:14px;padding-left:22px}#log li{padding:5px 0}#authMessage{margin-bottom:0}
 @media(min-width:680px){#keys{grid-template-columns:1fr 1fr}}
-</style></head><body><main><header><h1>Джарвис</h1><span id="badge">ESP32-C3</span></header>
+
+header{position:sticky;top:0;z-index:2;padding:12px 0;background:#eef3ed;gap:8px}
+main{padding-top:0}#quick{display:flex;align-items:center;gap:9px;background:#fff;border-color:#d4e2d8;color:#142e27;border-radius:18px;font-size:14px}
+#quick svg,#tiles svg,#micOpen svg{width:21px;height:21px;stroke:currentColor;stroke-width:1.9;fill:none;stroke-linecap:round;stroke-linejoin:round}
+#quick,#grip{touch-action:pan-x}#quick svg[data-on="1"]{color:#0b7860}#quick svg[data-on="0"]{color:#80938c}
+#quick:focus-visible,#tiles button:focus-visible{outline:3px solid #4da38e;outline-offset:3px}
+#shade{padding:0;margin:0 auto;background:#eef3ed;color:inherit;inset:0 0 auto;border:0;width:min(820px,100%);max-width:100%;max-height:92vh;max-height:92dvh;overflow:auto;overscroll-behavior:contain;border-radius:0 0 24px 24px;box-shadow:0 16px 42px #001e1c29}
+#shade[open]{animation:slideIn .22s ease-out}
+@keyframes slideIn{from{transform:translateY(-65%);opacity:.4}}
+@media(prefers-reduced-motion:reduce){#shade[open]{animation:none}}
+#shade::backdrop{background:#0b251f70;backdrop-filter:blur(3px)}
+html:has(#shade[open]){overflow:hidden}
+#grip{position:sticky;top:0;background:#eef3ed;padding:14px 16px 10px;z-index:1}
+#grip>.row{justify-content:space-between;margin-bottom:10px}#closeShade{border-radius:50%;height:36px;width:36px;padding:0;font-size:23px;color:#142e27;background:#fff;border-color:#d4e2d8}
+#tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#tiles button{display:grid;gap:4px;text-align:left;min-width:0;background:white;color:#213e37;border:1px solid #d4e2d8;border-radius:16px;padding:13px;font-weight:600}
+#tiles button[aria-pressed=true]{background:#116754;border-color:#116754;color:white}
+#tiles span{font-weight:400;opacity:.88;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;font-size:13px}
+#shade section{margin:0 16px 16px}#shadeError{color:#972c26}#shadeError:not(:empty){margin-top:8px}
+#switchBT{margin:0 16px 10px}#switchBT button{flex:1;font-size:14px}
+#micOpen{display:flex;align-items:center;gap:8px;border:0;text-align:left;padding:8px 0;background:transparent;color:#425b52;font-size:14px}
+#level{flex:1;min-width:100px;height:20px;accent-color:#116754}#meterBox{background:#f3f8f5;padding:12px;margin:10px 0;border-radius:14px}#micOpen svg{flex-shrink:0}#micOpen[data-on="1"]{color:#0c725c}
+@media(max-width:540px){h1{font-size:27px}#quick{gap:6px;padding:8px}#badge{font-size:13px}#grip{padding:9px}#shade section{padding:14px;margin:0 8px 12px}#tiles button{font-size:14px;padding:10px 8px}#tiles span{font-size:12px}#switchBT{margin:0 8px 9px}}
+</style></head><body><main><header><h1>Джарвис</h1><button id="quick" aria-label="Открыть быстрые настройки Wi-Fi, VPN и Bluetooth" aria-controls="shade" aria-expanded="false"><span id="badge">ESP32-C3</span><svg aria-hidden="true" viewBox="0 0 24 24" id="wifiIcon"><path d="M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8.5 16a6 6 0 0 1 7 0M12 20h.01"/></svg><svg aria-hidden="true" viewBox="0 0 24 24" id="vpnIcon"><path d="M12 2 3.5 6v5c0 5 3 8 8.5 11 5.5-3 8.5-6 8.5-11V6ZM8 12l3 3 5-6"/></svg><svg aria-hidden="true" viewBox="0 0 24 24" id="bleIcon"><path d="M6 6l12 12-6 4V2l6 4L6 18"/></svg><svg aria-hidden="true" viewBox="0 0 24 24" ><path d="M6 9l6 6 6-6"/></svg></button></header>
 <div id="error" role="alert"></div>
 <div id="audioInvite" hidden role="status"><strong>Запрошен выбор аудиовыхода</strong><small>Другая панель Джарвиса просит добавить звук этого устройства. Микрофон останется выключенным, если вы его не разрешали.</small>
 <div class="row"><button id="acceptAudio">Выбрать выход здесь</button><button id="denyAudio" class="alt">Отклонить</button></div></div>
 <section><h2>Команда</h2>
 <label class="provider">Кто отвечает на ДжарвисGPT
 <select id="provider" disabled><option value="alice">Алиса AI</option><option value="openai" selected>OpenAI</option></select></label>
+<button id="micOpen" aria-label="Микрофоны и звук"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M9 22h6"/></svg><span id="voiceState" role="status">Проверяю микрофоны…</span></button>
 <form id="ask"><textarea id="cmd" rows="2" maxlength="1600" placeholder="ДжарвисGPT, сколько дней в году?" required></textarea><button id="submit">Выполнить</button><button type="button" class="alt" data-op="stop">Стоп</button><button class="alt" type="button" id="test">Проверка связи</button></form>
 <p id="result" role="status"></p><small>Джарвис · управление　 ДжарвисGPT · вопрос　 ДжарвисCode · ПК</small></section>
-<nav class="row"><a href="#wifi">Wi-Fi</a><a href="#ble">Bluetooth LE</a><a href="#integrations">Интеграции</a><a href="#connections">Подключения</a><a href="#vpn">VPN</a><a href="#history">Журнал</a></nav>
+<nav class="row"><a href="#integrations">Интеграции</a><a href="#history">Журнал</a></nav>
 <section id="integrations">
 <h2>Интеграции</h2>
 <div class="identity"><div class="row"><strong>ChatGPT</strong><span class="state" id="plan"></span></div>
@@ -54,7 +78,11 @@ nav{margin-top:16px}nav a{padding:6px 10px;background:#dbe8df;border-radius:9px;
 <form id="yaForm" autocomplete="off"><label>Одноразовый код<input id="yaCode" type="password" maxlength="1024" required autocomplete="off"></label><button>Подключить</button></form></details></section>
 <details id="history"><summary>Журнал станции</summary><small>Последние 24 события на ESP32. Без записи звука, текста запросов и ответов.</small>
 <div class="row"><button id="reloadLog" class="alt">Обновить</button><button id="clearLog" class="alt">Очистить</button></div><ol id="log"></ol></details>
-<section id="vpn">
+<dialog id="shade" aria-labelledby="shadeTitle">
+<div id="grip"><div class="row"><h2 id="shadeTitle">Быстрые настройки</h2><button id="closeShade" aria-label="Закрыть настройки">×</button></div>
+<div id="tiles"><button data-pane="wifi" aria-controls="wifi"><svg aria-hidden="true" viewBox="0 0 24 24" ><path d="M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8.5 16a6 6 0 0 1 7 0M12 20h.01"/></svg>Wi-Fi<span id="wifiQuick">…</span></button><button data-pane="vpn" aria-controls="vpn"><svg aria-hidden="true" viewBox="0 0 24 24" ><path d="M12 2 3.5 6v5c0 5 3 8 8.5 11 5.5-3 8.5-6 8.5-11V6ZM8 12l3 3 5-6"/></svg>VPN<span id="vpnQuick">…</span></button><button data-pane="ble" aria-controls="ble"><svg aria-hidden="true" viewBox="0 0 24 24" ><path d="M6 6l12 12-6 4V2l6 4L6 18"/></svg>Bluetooth<span id="bleQuick">…</span></button></div><div id="shadeError" role="alert"></div></div>
+<div class="row" id="switchBT" hidden><button data-pane="connections">Звук</button><button data-pane="ble">Связь с C3</button></div>
+<section id="vpn" hidden>
 <div class="row"><h2>VPN для OpenAI</h2><span id="vpnState" class="state"></span></div>
 <p id="vpnSummary"></p>
 <form id="vpnForm" autocomplete="off">
@@ -84,7 +112,7 @@ nav{margin-top:16px}nav a{padding:6px 10px;background:#dbe8df;border-radius:9px;
 <label>Пароль Wi-Fi<input id="password" type="password" maxlength="63" autocomplete="new-password"></label><button id="join">Подключить</button></form>
 <div id="usbLinks" hidden><a href="https://jarvice.local/#connections">Открыть панель по Wi-Fi</a></div>
 <small id="networkInfo" role="status">Если домашняя сеть недоступна, через 25 секунд появится Jarvice-C3.</small></section>
-<section id="ble">
+<section id="ble" hidden>
 <div class="row"><h2>Bluetooth LE · связь с платой</h2><span class="state" id="bleState">Выключено</span></div>
 <small>Настройка Wi-Fi и текстовые команды без роутера. Откройте сеанс через USB или HTTPS, затем выберите Jarvice-C3 и введите код в окне системы. Доступ для одного устройства на 5 минут. Оставьте вкладку открытой.</small>
 <div class="row"><button id="bleStart">Открыть сеанс</button><button class="alt" id="bleConnect">Подключиться по Bluetooth</button><button class="alt" id="bleStop" disabled>Завершить</button></div>
@@ -96,9 +124,9 @@ nav{margin-top:16px}nav a{padding:6px 10px;background:#dbe8df;border-radius:9px;
 <div class="row"><button id="bleScan" class="alt">Найти сети</button><label>Сети 2,4 ГГц<select id="bleNetworks"><option value="">Введите имя вручную</option></select></label></div>
 <form id="bleWifi" autocomplete="off"><label>Имя сети<input id="bleSsid" maxlength="32" required autocapitalize="none" spellcheck="false"></label><label>Пароль<input type="password" id="blePass" autocomplete="new-password" maxlength="63"></label><button>Подключить Wi-Fi</button></form>
 </div><p id="bleNote" role="status"></p></section>
-<section id="connections"><h2>Подключения</h2>
+<section id="connections" hidden><h2>Микрофоны и звук</h2>
 <p id="lan"></p>
-<h3>Bluetooth-аудио через Wi-Fi</h3><small id="localBluetooth"></small>
+<h3>Bluetooth-аудио на телефоне или компьютере</h3><small id="localBluetooth"></small>
 <div class="row"><button id="speakerPick">Выбрать колонку или наушники</button></div>
 <div id="audioHosts"></div><p id="micStatus"></p>
 <div class="row"><label>Название этого устройства<input id="nickname" maxlength="20" placeholder="Например, кухня"></label>
@@ -106,6 +134,9 @@ nav{margin-top:16px}nav a{padding:6px 10px;background:#dbe8df;border-radius:9px;
 <small id="localInfo">Разрешите звук на каждом телефоне или компьютере с этой страницы. Держите вкладку открытой. Для записи требуется разрешение браузера и защищённое соединение.</small>
 <p id="bridgeNote"></p>
 <h3>Микрофоны</h3><div id="inputs"></div>
+<div id="meterBox"><div class="row"><button id="checkMic" class="alt">Проверить микрофон · 5 с</button><meter id="level" min="0" max="100" value="0" aria-label="Уровень сигнала"></meter></div>
+<small id="meterNote" role="status">Проверяется микрофон этого браузера. Тест не сохраняет и не отправляет звук.</small>
+<a href="#speechAccess" id="voiceLink">Настроить распознавание SpeechKit</a></div>
 <small>При включении микрофона фразы с голосом отправляются через ESP32 в Яндекс SpeechKit, включая речь до проверки имени. Обращение должно быть первым словом. Выбирается самая ранняя фраза с подтверждённым именем.</small>
 <h3>Воспроизведение</h3><div id="outputs"></div>
 <small>Можно выбрать несколько выходов. На телефоне Bluetooth часто выбирается в самой системе.</small>
@@ -114,10 +145,10 @@ nav{margin-top:16px}nav a{padding:6px 10px;background:#dbe8df;border-radius:9px;
 <div id="paired"></div>
 <small>Новые гарнитуры сначала сопрягите в настройках Bluetooth компьютера или телефона. После подключения выберите их входы и выходы выше. Отдельный передатчик WROOM поддерживает один выход.</small>
 <div id="routeError" role="status"></div></section>
-<section><h2>Выход платы</h2><p id="audio"></p><div class="row"><button class="alt" id="tone">Проверить звук</button>
+<section id="hardware" hidden><h2>Выход платы</h2><p id="audio"></p><div class="row"><button class="alt" id="tone">Проверить звук</button>
 <button data-op="btScan" id="btScan">Найти Bluetooth-устройства</button><button data-op="btOff" class="alt" id="btOff">Отключить</button></div><div id="devices"></div>
 <small>Микрофон INMP441 подключается отдельно. Удерживайте BOOT после запуска платы, говорите и отпустите для отправки в SpeechKit.</small></section>
-</main>
+</dialog></main>
 <script>
 const $=id=>document.getElementById(id);
 const wired=document.documentElement.dataset.usb==='1';
@@ -128,20 +159,87 @@ function usbState(connected){
    $('join').disabled=$('scan').disabled=true;
    $('badge').textContent='Нет связи по USB';
    $('usbLinks').hidden=true;
+   $('voiceState').textContent='Нет связи с платой по USB';$('micOpen').dataset.on='0';
    $('network').textContent='Подключите ESP32-C3 кабелем передачи данных. Панель повторит попытку автоматически.';
    $('networkInfo').textContent='';
  }
 }
 if(wired){
  $('usbGuide').hidden=$('usbState').hidden=false;
- $('error').after($('wifi'));usbState(false)
+ usbState(false)
 }
+const shade=$('shade'),modes=['wifi','vpn','ble','connections'];
+let pane='wifi',lastVoice=null,voiceNodes=[];
+function openPane(next,change=true){
+ if(!modes.includes(next))return;
+ if(next!=='connections')endTest();
+ pane=next;
+ const sound=next==='connections',bt=sound||next==='ble';
+ for(const id of modes)$(id).hidden=next!==id;
+ $('hardware').hidden=!sound;$('switchBT').hidden=!bt;
+ for(const b of document.querySelectorAll('[data-pane]')){
+   const selected=b.dataset.pane===next||(b.parentNode.id==='tiles'&&bt&&b.dataset.pane==='ble');
+   b.setAttribute('aria-pressed',String(selected));b.classList.toggle('alt',!selected)
+ }
+ if(change&&location.hash!=='#'+next)history.replaceState(null,'',location.pathname+'#'+next);
+ if(!shade.open)shade.showModal();
+ $('quick').setAttribute('aria-expanded','true');shade.scrollTop=0;
+ if(sound&&lastVoice)refresh()
+}
+function followHash(){
+ const key=location.hash.slice(1);
+ if(modes.includes(key))openPane(key,false);
+ else if(shade.open)shade.close()
+}
+$('quick').onclick=()=>openPane(pane);
+$('micOpen').onclick=()=>openPane('connections');
+for(const b of document.querySelectorAll('[data-pane]'))b.onclick=()=>openPane(b.dataset.pane);
+$('closeShade').onclick=()=>shade.close();
+shade.onclick=e=>{if(e.target===shade&&e.clientY>shade.getBoundingClientRect().bottom)shade.close()};
+shade.onclose=()=>{
+ $('quick').setAttribute('aria-expanded','false');
+ if(modes.includes(location.hash.slice(1)))history.replaceState(null,'',location.pathname)
+};
+window.addEventListener('hashchange',followHash);
+for(const id of ['quick','grip']){
+ const target=$(id);let y=null;
+ target.addEventListener('pointerdown',e=>{y=e.clientY});
+ target.addEventListener('pointercancel',()=>{y=null});
+ target.addEventListener('pointerup',e=>{
+   if(y===null)return;const delta=e.clientY-y;y=null;
+   if(id==='quick'&&delta>35)openPane(pane);
+   if(id==='grip'&&delta< -35)shade.close()
+ })
+}
+function refreshVoice(){
+ if(!lastVoice)return;
+ const nodes=voiceNodes.filter(n=>n.dev.some(a=>a[2]==='i'&&a[3]));
+ const count=nodes.length,denied=[401,403].includes(lastVoice.sttCode);
+ const configured=lastVoice.services.includes(lastVoice.sttSource==='alice'?'ALICE_API_KEY':'speech');
+ const ready=count&&lastVoice.ip&&lastVoice.clockOK&&configured&&!denied;
+ const active=nodes.some(n=>n.hearing),bad=nodes.find(n=>n.inputError);
+ const msg=!lastVoice.ip?'Для распознавания подключите ESP32 к Wi-Fi':!lastVoice.clockOK?'Жду синхронизации времени на ESP32':
+   !configured?'Добавьте ключ SpeechKit':denied?'SpeechKit отклонил доступ ('+lastVoice.sttCode+'). Проверьте ключ в «Интеграциях»':bad?'Нет сигнала с микрофона. Проверьте доступ в системе':
+   !count?'Выберите микрофон для голосовых команд':active?'Слышу речь…':
+   nodes.some(n=>n.listening)?'Микрофон работает · скажите «Джарвис»':'Микрофон выбран · ожидаю звук';
+ $('micOpen').dataset.on=ready&&!bad?'1':'0';$('voiceState').textContent=msg;
+ $('micStatus').textContent=msg
+}
+function quickStatus(d){
+ lastVoice=d;
+ $('wifiQuick').textContent=d.connecting?'Подключение':d.wifi||'Нет сети';
+ $('vpnQuick').textContent=d.vpnState==='up'?'Подключён':d.vpnState==='off'?'Выключен':'Нет связи';
+ $('bleQuick').textContent=$('bleState').textContent;
+ for(const [id,on] of [['wifi',d.ip],['vpn',d.vpnState==='up'],['ble',d.bleState==='linked']])$(id+'Icon').dataset.on=on?'1':'0';
+ refreshVoice()
+}
+new MutationObserver(()=>{$('shadeError').textContent=$('error').textContent}).observe($('error'),{childList:true});
 const fields={ALICE_FOLDER_ID:'Алиса AI · ID каталога',ALICE_API_KEY:'Алиса AI · API-ключ',SPOTIFY_CLIENT_ID:'Spotify · Client ID',SPOTIFY_REFRESH_TOKEN:'Spotify · Refresh token',YANDEX_CLIENT_ID:'Яндекс · Client ID',YANDEX_CLIENT_SECRET:'Яндекс · Client Secret',PC_WOL_MAC_ADDR:'ПК · MAC-адрес',speech:'Яндекс SpeechKit · API-ключ',music:'Яндекс Музыка · OAuth',OPENAI_API_KEY:'OpenAI · API-ключ',OPENAI_MODEL:'OpenAI · модель',SMARTBOARD_YANDEX_HOME_TOKEN:'Яндекс Дом · токен',YANDEX_TV_ID:'Яндекс ТВ · ID',HA_URL:'Home Assistant · HTTPS',HA_TOKEN:'Home Assistant · токен',SBER_TV_ENTITY:'Сбер ТВ · сущность',PC_URL:'ПК · HTTPS',PC_KEY:'ПК · ключ',SPOTIFY_ACCESS_TOKEN:'Spotify · токен',YOUTUBE_API_KEY:'YouTube · ключ',ANTHROPIC_API_KEY:'Claude · ключ',ANTHROPIC_MODEL:'Claude · модель'};
 const groups=[
  ['Алиса AI',['ALICE_FOLDER_ID','ALICE_API_KEY'],'Укажите ID каталога Яндекс Облака и ключ для генерации текста. После сохранения выберите Алису AI над командой. Озвучку выполняет SpeechKit. Запросы могут быть платными.'],
  ['OpenAI API',['OPENAI_API_KEY','OPENAI_MODEL'],'При выборе OpenAI приоритет у входа ChatGPT. Оставьте модель пустой для автовыбора по плану.'],
  ['Яндекс Музыка',['music','YANDEX_CLIENT_ID','YANDEX_CLIENT_SECRET'],'Джарвис, включи песню Кино Группа крови'],
- ['Яндекс SpeechKit',['speech'],'Речь и озвучка. Облачные сервисы могут быть платными.'],
+ ['Яндекс SpeechKit',['speech'],'Введите секрет API-ключа сервисного аккаунта. Для распознавания нужны роль ai.speechkit-stt.user и область yc.ai.speechkitStt.execute. Запросы могут быть платными.'],
  ['Яндекс Дом',['SMARTBOARD_YANDEX_HOME_TOKEN'],'Джарвис, проверь умный дом'],
  ['Яндекс ТВ',['YANDEX_TV_ID'],'Нужен также токен Яндекс Дома. Джарвис, Яндекс ТВ громче'],
  ['Сбер ТВ · Home Assistant',['HA_URL','HA_TOKEN','SBER_TV_ENTITY'],'Джарвис, Сбер ТВ тише'],
@@ -161,14 +259,83 @@ for(const [title,names,hint] of groups){
    input.type=/MODEL|URL|ENTITY|_ID|ADDR/.test(name)?'text':'password';
    input.maxLength=2048;label.textContent=fields[name];label.append(input);card.append(label);
  }
+ if(names.includes('speech')){
+   card.id='speechAccess';
+   const st=document.createElement('p');st.id='speechStatus';st.setAttribute('role','status');card.append(st);
+   const info=document.createElement('small');info.textContent='Проверка отправит полсекунды тишины. При успехе плата запомнит выбор для распознавания. Озвучка использует ключ SpeechKit.';card.append(info);
+   const row=document.createElement('div');row.className='row';
+   for(const source of ['speech','alice']){
+     const b=document.createElement('button');b.type='button';b.className='alt';b.id=source+'Probe';
+     b.textContent=source==='alice'?'Проверить и выбрать ключ Алисы':'Проверить и выбрать ключ SpeechKit';
+     b.onclick=async()=>{
+       if($('keys').elements[source==='alice'?'ALICE_API_KEY':'speech'].value.trim()){st.textContent='Сначала сохраните введённый ключ.';return}
+       speechPending=true;
+       if(!await send({op:'checkSpeech',source})){speechPending=false;st.textContent=$('error').textContent}
+     };
+     row.append(b)
+   }
+   card.append(row)
+ }
  const del=document.createElement('button');del.type='button';del.className='alt';del.textContent='Сбросить настройки сервиса';
  del.onclick=async()=>{if(confirm('Удалить настройки «'+title+'» с ESP32?')){if(await send({op:'keys',values:Object.fromEntries(names.map(n=>[n,null]))})){for(const n of names)$('keys').elements[n].value='';$('saved').textContent='Настройки удалены.'}}};
  card.append(del);$('keys').append(card);cards.push({names,badge,del});
 }
+let meterTest=null;
+function endTest(note){
+ const test=meterTest;meterTest=null;
+ if(!test)return;
+ clearTimeout(test.timer);clearInterval(test.watch);
+ test.stream?.getTracks().forEach(t=>t.stop());
+ test.ctx?.close().catch(()=>{});
+ $('checkMic').textContent='Проверить микрофон · 5 с';$('level').value=0;
+ $('meterNote').textContent=note||'Проверка завершена.'
+}
+async function checkLocalMic(){
+ if(meterTest){endTest();return}
+ const test=meterTest={peak:0};
+ $('checkMic').textContent='Остановить проверку';
+ try{
+   if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia)throw Error('secure');
+   $('meterNote').textContent='Подтвердите доступ к микрофону этого устройства.';
+   const ctx=test.ctx=new AudioContext();
+   await ctx.resume();
+   if(test!==meterTest)return;
+   const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+   if(test!==meterTest){stream.getTracks().forEach(t=>t.stop());return}
+   test.stream=stream;
+   const src=test.src=ctx.createMediaStreamSource(stream),an=ctx.createAnalyser();
+   an.fftSize=1024;src.connect(an);
+   const data=new Float32Array(an.fftSize);
+   $('meterNote').textContent='Скажите несколько слов. '+(stream.getAudioTracks()[0]?.label||'');
+   test.watch=setInterval(()=>{
+     an.getFloatTimeDomainData(data);
+     let sum=0;for(const x of data)sum+=x*x;
+     const rms=Math.sqrt(sum/data.length);
+     test.peak=Math.max(test.peak,rms);
+     $('level').value=Math.min(100,Math.round(1000*rms))
+   },65);
+   test.timer=setTimeout(()=>endTest(test.peak>.005?'Сигнал есть. Для команд выберите вход и проверьте доступ SpeechKit.':'Сигнал слабый или отсутствует. Проверьте выбранный вход и громкость микрофона.'),5000)
+ }catch(e){if(test===meterTest)endTest(e.message==='secure'?'Откройте доверенную HTTPS-страницу или USB-панель на 127.0.0.1.':'Не удалось включить микрофон. Проверьте разрешения системы и браузера.')}
+}
+$('checkMic').onclick=checkLocalMic;
+shade.addEventListener('close',()=>endTest());
+window.addEventListener('pagehide',()=>endTest());
+document.addEventListener('visibilitychange',()=>{if(document.hidden)endTest()});
+$('voiceLink').onclick=()=>{
+ shade.close();$('speechAccess').open=true;
+ setTimeout(()=>$('speechAccess').scrollIntoView(),0)
+};
+let speechPending=false,speechResult='';
 let chosen='openai',switching=false,waitingUntil=0,musicPending=false,loginPending=false,readyLogin=location.hash==='#signin';
 const accountPage=location.hash.startsWith('#return=');
 function showAccount(d){
  const present=d.chatgpt==='saved';
+ $('speechProbe').disabled=d.busy||!d.ip||!d.services.includes('speech');
+ $('aliceProbe').disabled=d.busy||!d.ip||!d.services.includes('ALICE_API_KEY');
+ const source=d.sttSource==='alice'?'Алиса AI':'SpeechKit';
+ if(speechPending){
+   $('speechStatus').textContent=d.result||'';if(!d.busy){speechPending=false;speechResult=d.result||''}
+ }else $('speechStatus').textContent=speechResult||'Ключ для распознавания · '+source+' · '+(d.sttCode===200?'Доступ подтверждён':d.sttCode>0?'HTTP '+d.sttCode:'Доступ не проверен');
  $('musicState').textContent=d.musicCheck===1?'Доступ проверен':d.musicCheck===-1?'Проверка не прошла':d.services.includes('music')?'Вход сохранён':'Нет входа';
  $('musicCheck').disabled=d.busy||!d.services.includes('music');
  if(musicPending){$('musicNote').textContent=d.result||'';if(!d.busy)musicPending=false}
@@ -309,13 +476,13 @@ $('vpnStart').onclick=()=>vpnDo('connect');
 $('vpnStop').onclick=()=>vpnDo('off');
 $('vpnForget').onclick=()=>{if(confirm('Отключить VPN и удалить ссылку и профиль с ESP32?'))vpnDo('forget')};
 function render(d){
- showBLE(d);
+ showBLE(d);quickStatus(d);
  usbState(true);$('usbLinks').hidden=!wired||!d.ip;
  vpnStatus(d);
- if(d.ip && $('lan').dataset.ip!==d.ip){
-   $('lan').dataset.ip=d.ip;$('lan').textContent='Сайт ESP32 в Wi-Fi · ';
-   const a=document.createElement('a');a.href='https://'+d.ip+'/';a.textContent=a.href;$('lan').append(a)
- }else if(!d.ip){$('lan').textContent='Подключите станцию к Wi-Fi.';$('lan').dataset.ip=''}
+ $('lan').textContent=d.ip?'Сайт ESP32 в Wi-Fi · ':'Подключите станцию к Wi-Fi.';
+ if(d.ip){
+   const link=document.createElement('a');link.href='https://jarvice.local/';link.textContent=link.href;$('lan').append(link)
+ }
  $('badge').textContent=(wired?'USB · ':'ESP32-C3 · ')+(d.wifi?'в сети':'без Wi-Fi');
  $('network').textContent=d.wifi?d.wifi+' · '+d.ip:'Подключите плату к домашней сети';
  $('networkInfo').textContent=d.scanning?'Ищу сети 2,4 ГГц…':d.connecting?'Подключаюсь к новой сети…':d.wifiNote || (wired?'Выберите найденную сеть или введите имя вручную.':'Если домашняя сеть недоступна, через 25 секунд появится Jarvice-C3.');
@@ -343,7 +510,7 @@ async function send(body){
 }
 $('list').onchange=()=>{$('ssid').value=$('list').value};
 $('wifiForm').onsubmit=async e=>{e.preventDefault();if(await send({op:'wifi',ssid:$('ssid').value,password:$('password').value}))$('password').value=''};
-$('keys').onsubmit=async e=>{e.preventDefault();const values=Object.fromEntries([...new FormData(e.target)].filter(([,v])=>v.trim()));if(await send({op:'keys',values})){e.target.reset();$('saved').textContent='Сохранено на плате.'}};
+$('keys').onsubmit=async e=>{e.preventDefault();const values=Object.fromEntries([...new FormData(e.target)].filter(([,v])=>v.trim()));if(await send({op:'keys',values})){e.target.reset();speechResult='';$('saved').textContent='Сохранено на плате.'}};
 $('provider').onchange=async e=>{
  const provider=e.target.value;
  switching=true;$('provider').disabled=$('submit').disabled=true;
@@ -371,15 +538,16 @@ async function toggle(ep,on){
  graph='';await refresh()
 }
 function renderPeers(d){
- $('micStatus').textContent=d.winner?'Последний ответивший микрофон · '+d.winner:'Выберите микрофоны и динамики в сети.';
- const key=JSON.stringify(d.nodes,(k,v)=>k==='frames'||k==='played'?undefined:v)+peers;if(graph===key)return;graph=key;endpoints=[];
+ voiceNodes=d.nodes;refreshVoice();
+ if(d.winner)$('micStatus').textContent+=' · Последний ответивший микрофон · '+d.winner;
+ const key=JSON.stringify(d.nodes,(k,v)=>['frames','played','hearing','listening'].includes(k)?undefined:v)+peers;if(graph===key)return;graph=key;endpoints=[];
  webHosts(d.nodes);
  $('bridgeNote').textContent=d.nodes.map(n=>n.note?n.name+' · '+n.note:'').filter(Boolean).join(' · ');
  for(const name of ['inputs','outputs','paired'])$(name).replaceChildren();
  for(const n of d.nodes)for(const [id,label,type,active] of n.dev){
    const ep={node:n.id,id,label,type,active};endpoints.push(ep);
    const row=document.createElement('label');row.className='device';
-   const title=document.createElement('span');title.textContent=label+' · '+n.name;
+   const title=document.createElement('span');title.textContent=label+' · '+n.name+(n.usb?' · USB':'');
    const ctrl=document.createElement(type==='b'||type==='c'?'button':'input');
    if(type==='b'||type==='c'){
      ctrl.className='alt';ctrl.disabled=n.connecting===id;
@@ -545,7 +713,7 @@ function play(data){
 async function pump(session,owner){
  let last=null,lost=0;
  while(running && session===identity && context===owner){
-   const req={op:'node',id:identity};
+   const req={op:'node',id:identity,listening:[...active.values()].some(v=>v.stream?.active),hearing:recordings.size>0};
    if(cycle++%7===0||!last){req.name=browserName();req.dev=local.map(d=>[d.id,d.label,d.type]);req.note=browserNote}
    req.voice=[];
    for(const [id,r] of recordings)if(r.cid){
@@ -714,5 +882,9 @@ $('bleNetworks').onchange=()=>{$('bleSsid').value=$('bleNetworks').value};
 $('bleScan').onclick=()=>bleAction('scan');
 $('bleWifi').onsubmit=e=>{e.preventDefault();bleAction('wifi',{ssid:$('bleSsid').value,password:$('blePass').value})};
 window.addEventListener('pagehide',dropBLE);
-async function poll(){if(!document.hidden){if(await send({op:'status'})&&!$('submit').disabled&&(!wired||location.hash==='#connections'))await refresh()}setTimeout(poll,wired&&$('join').disabled?1400:$('submit').disabled?7000:3500)}signInReturn().finally(poll);
+async function poll(){if(!document.hidden&&await send({op:'status'})&&!$('submit').disabled)await refresh();
+ setTimeout(poll,wired&&$('join').disabled?1400:$('submit').disabled?7000:shade.open&&pane==='connections'?1200:3500)
+}
+if(location.hash==='#speechAccess')$('speechAccess').open=true;
+followHash();signInReturn().finally(poll);
 </script></body></html>)page";
