@@ -1,16 +1,27 @@
 #pragma once
+#include "vpn_ping.h"
 namespace tunnel {
 String note;
-constexpr char importOp=8,connectOp=9,offOp=10,forgetOp=11,bootOp=12;
-bool commit(const char *url,const char *profile,bool on){
+constexpr char importOp=8,connectOp=9,offOp=10,forgetOp=11,bootOp=12,pingOp=13;
+bool commit(const char *url,const char *codes,bool on,const char *filter=nullptr){
   xSemaphoreTake(guard,portMAX_DELAY);
   DynamicJsonDocument next(8500);
+  bool oldBank=bank();
   bool ok=next.set(prefs::values);
   if(ok){
     if(url)next["vpnURL"]=String(url);
-    if(profile)next["vpnProfile"]=String(profile);
+    if(codes){
+      next["vpnProfile"]="";next["vpnCodes"]=String(codes);next["vpnBank"]=!oldBank;
+      if(!subscription::includes(codes,region()))next["vpnRegion"]="";
+    }
+    if(filter)next["vpnRegion"]=String(filter);
     next["vpnOn"]=on;
     ok=prefs::save(next);
+    if(ok && codes)memset(pingMs,0,sizeof(pingMs));
+  }
+  if(ok && codes){
+    LittleFS.remove(bankFile(oldBank));
+    if(!*codes)LittleFS.remove(bankFile(!oldBank));
   }
   xSemaphoreGive(guard);
   return ok;
@@ -45,46 +56,93 @@ String load(String& value,bool& ok){
   if(!value.length())value=prefs::get("vpnURL");
   if(!value.length())return "Введите ссылку подписки.";
   bool link=source(value.c_str());
-  if(!link && (value.startsWith("http")||value.length()>maxProfile))return "Проверьте ссылку HTTPS.";
+  if(!link && (value.startsWith("http")||value.length()>maxManual))return "Проверьте ссылку HTTPS.";
   prefs::Ptr buffer;
   if(link){
     String err=fetch(value,buffer);
     if(err.length()){
-      if(!cancelled && !has("vpnProfile") && !has("vpnURL") && !commit(value.c_str(),nullptr,false))return saveError;
+      if(!cancelled && !nodes() && !has("vpnURL") && !commit(value.c_str(),nullptr,false))return saveError;
       return "VPN · "+err;
     }
   }
-  char *item=nullptr;
-  Kind type=subscription::select(link?(char*)buffer.get():value.begin(),item);
-  if(type==Xray)return "Подписка Xray (VLESS, VMess или Trojan). Для C3 нужен профиль WireGuard.";
-  if(type==Web)return "Сервер вернул страницу. Нужна прямая ссылка на профиль.";
-  if(type==Multiple)return "Несколько узлов. Вставьте одну ссылку WireGuard.";
-  if(type!=subscription::WireGuard || !item || strlen(item)>maxProfile)return "Не найден профиль WireGuard для ESP32.";
-  String profile=item;
-  Profile parsed;
-  bool valid=parse(item,parsed);
-  mbedtls_platform_zeroize(&parsed,sizeof(parsed));
-  if(!valid || !profile.length())return "Нужен WireGuard IPv4 с одним узлом и AllowedIPs 0.0.0.0/0.";
-  if(cancelled)return "Остановлено.";
-  ok=commit(link?value.c_str():"",profile.c_str(),false);
-  return ok?"Профиль WireGuard сохранён. Нажмите «Подключить».":saveError;
+  if(!prefs::mounted)return saveError;
+  File file=LittleFS.open(bankFile(!bank()),"w");
+  if(!file)return saveError;
+  char codes[2*maxNodes+1]={};
+  auto status=subscription::catalog(link?(char*)buffer.get():value.begin(),
+    [&](unsigned i,const Profile& p,const char* cc){
+      memcpy(codes+2*i,cc,2);return writeNode(file,i,p);
+    });
+  file.close();buffer.reset();
+  if(cancelled||status!=Parsed || !verifyBank(strlen(codes)/2)){
+    LittleFS.remove(bankFile(!bank()));
+    if(status==Unsupported)return "Только Xray. Запросите у провайдера экспорт WireGuard.";
+    if(status==WebPage)return "Сервер вернул страницу. Нужна прямая ссылка на профиль.";
+    if(status==TooMany)return "В списке больше 32 серверов WireGuard.";
+    if(status==WriteError||status==Parsed)return saveError;
+    return "Нет совместимых серверов WireGuard IPv4.";
+  }
+  ok=commit(link?value.c_str():"",codes,false);
+  if(!ok){LittleFS.remove(bankFile(!bank()));return saveError;}
+  return String("WireGuard · серверов сохранено — ")+nodes()+".";
+}
+String fastest(const char *filter,bool probe,bool& ok){
+  Sample all[maxNodes];
+  if(!probe)stop();
+  progress("Проверяю задержку серверов…");
+  if(!measure(all,filter))return "Не удалось проверить серверы.";
+  int first=subscription::nextBest(all,nodes(),0);
+  if(first<0)return "Нет доступных адресов. Проверьте DNS и страну.";
+  if(probe){
+    ok=true;
+    return all[first].received?"Пинг измерен. При подключении проверю серверы заново.":"Серверы не ответили на ICMP. При подключении проверю WireGuard.";
+  }
+  uint32_t tried=0;
+  while(!cancelled){
+    int i=subscription::nextBest(all,nodes(),tried);
+    if(i<0)break;
+    tried|=1u<<i;
+    Sealed node;
+    if(!node.load(i))return "Не удалось прочитать профиль.";
+    progress(String("Проверяю WireGuard · сервер №")+(i+1));
+    if(dial(node.data,all[i].ip,nodes()==1?10500:4800)){
+      connectedNode=i;ok=true;
+      String info=String("WireGuard · сервер №")+(i+1);
+      if(all[i].received)return info+" · "+all[i].score()+" мс.";
+      return info+" · подключён без ответа ICMP.";
+    }
+  }
+  return "Серверы не подтвердили WireGuard. Прямые запросы OpenAI заблокированы.";
 }
 String action(String& value,bool& ok){
   char cmd=value[0];value.remove(0,1);
   if(cmd==importOp)return load(value,ok);
   if(cmd==offOp||cmd==forgetOp){
     bool del=cmd==forgetOp;
-    if(!commit(del?"":nullptr,del?"":nullptr,false))return saveError;
+    if(!commit(del?"":nullptr,del?"":nullptr,false,del?"":nullptr))return saveError;
     stop();ok=true;return del?"Настройки VPN удалены.":"VPN выключен.";
   }
-  if(!has("vpnProfile"))return "Сначала загрузите профиль WireGuard.";
-  if(!enabled()&&!commit(nullptr,nullptr,true))return saveError;
-  ok=start();
-  return ok?"WireGuard · соединение подтверждено.":"Нет ответа WireGuard. Запросы OpenAI остановлены.";
+  if(!nodes())return "Сначала загрузите список WireGuard.";
+  bool probe=cmd==pingOp;
+  char filter[3]={};
+  const char* requested=cmd==bootOp?region():value.c_str();
+  if(*requested && !subscription::code(requested))return "Проверьте страну VPN.";
+  strcpy(filter,requested);
+  if(!subscription::includes(locations(),filter))return "Выбранной страны нет в списке.";
+  // A preview of a different country must not redirect an active tunnel on reboot.
+  if(!(probe && enabled()) && ((!probe&&!enabled()) || strcmp(filter,region())) &&
+     !commit(nullptr,nullptr,!probe,filter))return saveError;
+  String message=fastest(filter,probe,ok);
+  if(!probe)lastAttempt=millis();
+  return message;
 }
 void status(JsonDocument& d){
-  d["vpnSource"]=has("vpnURL");d["vpnProfileSaved"]=has("vpnProfile");
+  d["vpnSource"]=has("vpnURL");d["vpnProfileSaved"]=nodes()>0;
   d["vpnState"]=enabled()?(ready?"up":"blocked"):"off";
   d["vpnNote"]=note;
+  d["vpnRegion"]=region();d["vpnCountries"]=locations();
+  d["vpnActive"]=ready?connectedNode.load():-1;
+  auto list=d.createNestedArray("vpnPing");
+  for(unsigned i=0;i<nodes();i++)list.add(pingMs[i]);
 }
 }

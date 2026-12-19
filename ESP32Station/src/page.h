@@ -13,6 +13,9 @@ label{flex:1 1 230px}input,textarea,select{display:block;color:inherit;width:100
 .device{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #dfe8e3;overflow-wrap:anywhere}
 .device input{width:22px;height:22px;margin:0;flex-shrink:0;accent-color:#116754}
 h3{font-size:16px;margin:20px 0 8px}#routeError{color:#8c421c}input,textarea,select,label{min-width:0}#lan{overflow-wrap:anywhere}a{color:#116754}
+#vpnRegion{width:100%}#vpnNodes{padding:0;margin:8px 0 16px;list-style:none;max-height:246px;overflow:auto}
+#vpnNodes li{display:flex;justify-content:space-between;gap:8px;padding:8px 4px;border-bottom:1px solid #e2ebe5;font-size:14px}
+#vpnNodes strong{color:#116754}#vpnPick{margin:14px 0;padding:12px;background:#f3f8f5;border-radius:12px}
 nav{margin-top:16px}nav a{padding:6px 10px;background:#dbe8df;border-radius:9px;text-decoration:none}
 .identity{background:#f3f8f5;border-radius:14px;padding:16px}.identity strong{font-size:22px}
 .state{font-weight:500;font-size:13px;color:#176958;margin-left:6px}
@@ -53,10 +56,15 @@ nav{margin-top:16px}nav a{padding:6px 10px;background:#dbe8df;border-radius:9px;
 <form id="vpnForm" autocomplete="off">
 <label>Ссылка на подписку WireGuard<input type="password" id="vpnURL" maxlength="2048" spellcheck="false" placeholder="https://… или wireguard://…" autocomplete="off"></label>
 <button id="vpnLoad">Загрузить</button></form>
-<label><small>Или выберите файл WireGuard (.conf, до 2 КБ)</small><input id="vpnFile" type="file" accept=".conf"></label>
-<small>Плата читает HTTPS-подписки с одним профилем WireGuard, включая Base64. Для VLESS и Reality нужен другой профиль. Ссылка и ключи хранятся зашифрованными на ESP32.</small>
+<label><small>Или выберите профиль .conf или список .txt до 4800 байт</small><input id="vpnFile" type="file" accept=".conf,.txt"></label>
+<small>До 32 узлов WireGuard из HTTPS-подписки, списка ссылок или Base64. VLESS и Reality не поддерживаются. Ссылка и ключи хранятся на ESP32 в зашифрованном виде.</small>
+<div id="vpnPick"><label>Страна сервера<select id="vpnRegion" disabled><option value="">Автоматически · все страны</option></select></label>
+<small id="vpnHint">ESP32 выбирает сервер с наименьшей задержкой в выбранной стране.</small>
+<ul id="vpnNodes" hidden></ul>
+<button type="button" id="vpnPing" class="alt" disabled>Проверить пинг</button>
+<button type="button" id="vpnCancel" class="alt" hidden>Остановить проверку</button></div>
 <div id="vpnActions" class="row">
-<button type="button" id="vpnStart">Подключить</button>
+<button type="button" id="vpnStart" disabled>Подключить самый быстрый</button>
 <button type="button" id="vpnRefresh" class="alt">Обновить</button>
 <button type="button" id="vpnStop" class="alt">Отключить</button>
 <button type="button" id="vpnForget" class="alt">Удалить</button></div>
@@ -177,31 +185,81 @@ async function signInReturn(){
 }
 const save=document.createElement('button');save.textContent='Сохранить';$('keys').append(save);
 let networks='',peers='';
+let vpnSet='',vpnRegion='',nodeView='',vpnPending=false;
+const displayCountries=typeof Intl.DisplayNames==='function'?new Intl.DisplayNames(['ru'],{type:'region'}):null;
+function countryName(code){
+ if(code==='XX')return 'Страна не указана';
+ if(!/^[A-Z]{2}$/.test(code))return 'Неизвестно';
+ return displayCountries?.of(code)||code;
+}
 function vpnStatus(d){
+ lastVpn=d;
  const on=d.vpnState!=='off',locked=d.busy||location.protocol!=='https:';
  $('vpnState').textContent=d.vpnState==='up'?'WireGuard подключён':on?'Прямые запросы заблокированы':'Выключен';
- $('vpnSummary').textContent=d.vpnProfileSaved?'Профиль WireGuard сохранён.':d.vpnSource?'Ссылка сохранена. Профиль ещё не загружен.':'Добавьте ссылку и загрузите профиль.';
- $('vpnNote').textContent=location.protocol!=='https:'?'Для настройки нужен HTTPS.':d.vpnNote||'';
+ const codes=d.vpnCountries||'',select=$('vpnRegion');
+ const rows=(codes.match(/../g)||[]).map((code,i)=>({i,code,ms:(d.vpnPing||[])[i]||0}));
+ const changed=vpnSet!==codes||vpnRegion!==d.vpnRegion;
+ if(changed){
+   vpnSet=codes;vpnRegion=d.vpnRegion;
+   select.replaceChildren(new Option('Автоматически · все страны',''));
+   for(const code of [...new Set(rows.map(x=>x.code))].sort((a,b)=>countryName(a).localeCompare(countryName(b),'ru'))){
+     select.add(new Option(countryName(code)+' · '+rows.filter(x=>x.code===code).length,code))
+   }
+   select.value=vpnRegion||'';
+ }
+ const visible=rows.filter(x=>!select.value||x.code===select.value);
+ const signature=JSON.stringify([visible,d.vpnActive]);
+ if(signature!==nodeView){
+   nodeView=signature;
+   $('vpnNodes').replaceChildren();
+   for(const n of visible.sort((a,b)=>(a.ms>0?a.ms:65535)-(b.ms>0?b.ms:65535)||a.i-b.i)){
+     const li=document.createElement('li'),label=document.createElement(n.i===d.vpnActive?'strong':'span'),ms=document.createElement('span');
+     label.textContent=countryName(n.code)+' · №'+(n.i+1)+(n.i===d.vpnActive?' · подключён':'');
+     ms.textContent=n.ms>0?n.ms+' мс':n.ms<0?'Нет ответа':'—';
+     li.append(label,ms);$('vpnNodes').append(li)
+   }
+   $('vpnNodes').hidden=!visible.length;
+ }
+ if(!d.busy)vpnPending=false;
+ $('vpnCancel').hidden=!vpnPending||!d.busy;
+ select.disabled=locked||!rows.length;
+ $('vpnPing').disabled=locked||!rows.length;
+ const active=d.vpnActive>=0?rows[d.vpnActive]:null;
+ const preview=on&&select.value!==vpnRegion;
+ $('vpnHint').textContent=preview?
+   (active?'Подключён сервер №'+(active.i+1)+' · '+countryName(active.code)+'. ':'')+'Для смены страны нажмите «Подключить самый быстрый». Пинг не переключает VPN.':
+   rows.length?'При подключении ESP32 повторит пинг и проверит WireGuard. Узлы без ответа на пинг проверяются последними.':'Сначала загрузите список. Плата выберет самый быстрый сервер среди доступных стран.';
+ $('vpnSummary').textContent=d.vpnProfileSaved?'Серверов WireGuard на плате — '+rows.length+'.':d.vpnSource?'Ссылка сохранена. Профиль ещё не загружен.':'Добавьте ссылку и загрузите профиль.';
+ $('vpnNote').textContent=location.protocol!=='https:'?'Для настройки нужен HTTPS.':vpnPending&&d.busy?d.result:d.vpnNote||'';
  $('vpnFile').disabled=$('vpnLoad').disabled=$('vpnURL').disabled=on||locked;
  $('vpnRefresh').disabled=locked||on||!d.vpnSource;
- $('vpnStart').disabled=locked||!d.vpnProfileSaved||on;
+ $('vpnStart').disabled=locked||!d.vpnProfileSaved;
+ $('vpnStart').textContent=on&&!preview?'Перевыбрать самый быстрый':'Подключить самый быстрый';
  $('vpnStop').disabled=locked||!on;
  $('vpnForget').disabled=locked||(!d.vpnProfileSaved&&!d.vpnSource);
 }
+let lastVpn;
+$('vpnRegion').onchange=()=>{if(lastVpn)vpnStatus(lastVpn)};
+$('vpnPing').onclick=()=>vpnDo('ping');
+$('vpnCancel').onclick=()=>send({op:'stop'});
 async function vpnDo(action,source){
- if(await send({op:'vpn',action,source})){
+ const country=$('vpnRegion').value;
+ vpnPending=action==='ping'||action==='connect';
+ if(await send({op:'vpn',action,source,country})){
    if(source||action==='forget')$('vpnURL').value='';
    $('vpnNote').textContent='Проверяю настройки…'
+ }else{
+   vpnPending=false;$('vpnNote').textContent=$('error').textContent;
  }
 }
 $('vpnForm').onsubmit=e=>{e.preventDefault();const v=$('vpnURL').value.trim();if(v)vpnDo('import',v);else $('vpnNote').textContent='Вставьте ссылку в поле.'};
 $('vpnFile').onchange=async e=>{
  const f=e.target.files[0];e.target.value='';
  if(!f)return;
- if(f.size>2048||!f.size){$('vpnNote').textContent='Ожидается профиль до 2 КБ.';return}
+ if(f.size>4800||!f.size){$('vpnNote').textContent='Ожидается файл до 4800 байт.';return}
  try{
    const raw=await f.text();
-   if(!raw.includes('[Interface]'))throw Error();
+   if(/^https?:/i.test(raw.trim()))throw Error();
    await vpnDo('import',raw)
  }catch{$('vpnNote').textContent='Не удалось прочитать файл WireGuard.'}
 };

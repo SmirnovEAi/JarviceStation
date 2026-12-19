@@ -6,12 +6,11 @@
 #include <cstdio>
 
 namespace subscription {
-constexpr size_t maxSource=1024, maxProfile=2048, maxDownload=24576;
+constexpr size_t maxSource=1024, maxProfile=2048, maxManual=4800, maxDownload=24576;
 struct Profile {
   char local[16]={},host[128]={},secret[45]={},peer[45]={},psk[45]={};
   uint16_t port=0,keep=25,mtu=1280;
 };
-enum Kind { Invalid, WireGuard, Xray, Other, Web, Multiple };
 inline bool number(const char *s,unsigned lo,unsigned hi){
   if(!*s || strlen(s)>5 || strspn(s,"0123456789")!=strlen(s))return false;
   unsigned n=atoi(s);return n>=lo && n<=hi;
@@ -99,13 +98,13 @@ inline bool endpoint(Profile& p,char *s){
   if(*p.host||!colon||!hostname(s,colon-s)||!number(colon+1,1,65535))return false;
   *colon=0;strcpy(p.host,s);p.port=atoi(colon+1);return true;
 }
-inline bool unescape(char *s){
+inline bool unescape(char *s,bool label=false){
   char *out=s;
   while(*s){
     if(*s=='%'){
       if(!s[1]||!s[2])return false;
       char pair[]={s[1],s[2],0};char *end=nullptr;int c=strtol(pair,&end,16);
-      if(*end || c<33 || c>126)return false;
+      if(*end || (label ? c<32 || c==127 : c<33 || c>126))return false;
       *out++=c;s+=3;
     }else *out++=*s++;
   }
@@ -159,28 +158,5 @@ inline bool parse(char *input,Profile& p){
     }
   }
   return full&&*p.host&&*p.local&&*p.secret&&*p.peer&&strcmp(p.secret,p.peer);
-}
-inline Kind select(char *raw,char*& profile){
-  profile=nullptr;char *s=trim(raw);
-  if(!*s)return Invalid;
-  if(*s=='<')return Web;
-  if(*s!='['&&*s!='{'&&!strstr(s,"://")&&!strstr(s,"[Interface]")){
-    if(!decode(s))return Invalid;
-    s=trim(s);
-  }
-  if(*s=='<')return Web;
-  if(strstr(s,"[Interface]")){profile=s;return WireGuard;}
-  Kind kind=Invalid;
-  if(strstr(s,"vless")||strstr(s,"vmess")||strstr(s,"trojan")||strstr(s,"reality"))kind=Xray;
-  else if(strstr(s,"://")||strstr(s,"proxies:")||*s=='{'||*s=='[')kind=Other;
-  char *line;
-  while((line=strsep(&s,"\n"))){
-    line=trim(line);
-    if(!strncmp(line,"wireguard://",12)||!strncmp(line,"wg://",5)){
-      if(profile)return Multiple;
-      profile=line;kind=WireGuard;
-    }
-  }
-  return kind;
 }
 }

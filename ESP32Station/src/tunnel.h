@@ -17,6 +17,8 @@ uint8_t index= WIREGUARDIF_INVALID_INDEX;
 bool installed=false;
 std::atomic<bool> ready(false);
 uint32_t stationIP=0;
+std::atomic<int> connectedNode(-1);
+uint32_t lastAttempt=0;
 bool enabled(){return prefs::values["vpnOn"]==true;}
 bool has(const char* key){return *(prefs::values[key]|"")!=0;}
 enum Operation { Install,Remove,Check };
@@ -77,26 +79,21 @@ bool up(){
   return stationIP && stationIP==uint32_t(WiFi.localIP()) && WiFi.status()==WL_CONNECTED && invoke(Check);
 }
 void stop(){
-  ready=false;stationIP=0;invoke(Remove);
+  ready=false;connectedNode=-1;stationIP=0;invoke(Remove);
 }
-bool start(){
+bool dial(const subscription::Profile& p,uint32_t remote,uint32_t timeout){
   stop();
-  String raw=prefs::get("vpnProfile");
-  subscription::Profile p;
-  IPAddress ip,remote;
-  if(!raw.length() || !subscription::parse(raw.begin(),p) || !ip.fromString(p.local) ||
+  IPAddress ip;
+  if(!ip.fromString(p.local) ||
      !((uint32_t(ip)^uint32_t(WiFi.localIP()))&uint32_t(WiFi.subnetMask())) ||
-     !WiFi.hostByName(p.host,remote) || !uint32_t(remote) || ip==remote)return false;
+     !remote || uint32_t(ip)==remote)return false;
   wireguard_platform_init();
-  bool ok=invoke(Install,&p,ip,remote);
-  mbedtls_platform_zeroize(&p,sizeof(p));
-  mbedtls_platform_zeroize(raw.begin(),raw.length());
-  if(!ok)return false;
+  if(!invoke(Install,&p,ip,remote))return false;
   stationIP=WiFi.localIP();
   uint32_t started=millis();
-  while(!cancelled && millis()-started<10500){
+  while(!cancelled && millis()-started<timeout){
     if(up()){ready=true;return true;}
-    delay(180);
+    delay(100);
   }
   stop();return false;
 }

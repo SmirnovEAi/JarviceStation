@@ -66,7 +66,7 @@ void commandsTask(void*) {
       lastKind=events::Config;answer=services::yandex(text.substring(1),sent);
     }else if(text[0]=='\x07'){
       lastKind=events::MusicCheck;answer=services::checkMusic(sent);
-    }else if(text[0]>=tunnel::importOp && text[0]<=tunnel::bootOp){
+    }else if(text[0]>=tunnel::importOp && text[0]<=tunnel::pingOp){
       lastKind=events::Vpn;answer=tunnel::action(text,sent);
       if(text.length())mbedtls_platform_zeroize(text.begin(),text.length());
     }else answer=executeCommand(text);
@@ -123,10 +123,16 @@ String handle(JsonDocument& d){
     if(d["action"]=="off")launch(String(tunnel::offOp));
     else if(d["action"]=="forget")launch(String(tunnel::forgetOp));
     else if(WiFi.status()!=WL_CONNECTED || time(nullptr)<1700000000)return "Проверьте Wi-Fi и время.";
-    else if(d["action"]=="connect")launch(String(tunnel::connectOp));
+    else if(d["action"]=="connect" || d["action"]=="ping"){
+      bool ping=d["action"]=="ping";
+      String region=d["country"]|tunnel::region();
+      if(!tunnel::nodes())return "Сначала загрузите список WireGuard.";
+      if(!subscription::includes(tunnel::locations(),region.c_str()))return "Проверьте страну VPN.";
+      launch(String(ping?tunnel::pingOp:tunnel::connectOp)+region);
+    }
     else if(d["action"]=="import"){
       String input=d["source"]|"";input.trim();
-      if(input.length()>subscription::maxProfile)return "Слишком длинная ссылка или профиль.";
+      if(input.length()>subscription::maxManual)return "Слишком длинная ссылка или профиль.";
       launch(String(tunnel::importOp)+input);
     }else return "Неизвестное действие VPN.";
   }else if(op=="musicCheck"){
@@ -298,7 +304,8 @@ void loop(){
   if(!busy && completion && millis()-completion>180000){result="Готов к командам.";completion=0;}
   if(!busy && chat::pending.state.length() && millis()-chat::pending.started>=300000)chat::pending=chat::Attempt();
   wifiSetup::tick();
-  static uint32_t lastCheck=0,lastAttempt=0;
+  static uint32_t lastCheck=0;
+  auto &lastAttempt=tunnel::lastAttempt;
   uint32_t now=millis();
   if(!busy && worker && !wifiSetup::until && !wifiSetup::scanning && tunnel::enabled() && now-lastCheck>=2500){
     lastCheck=now;
