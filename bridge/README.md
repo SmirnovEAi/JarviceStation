@@ -34,7 +34,7 @@ export SMARTBOARD_ADMIN_PASSWORD
 | [schemas](schemas/README.md) | Проверки команд и пользовательских действий |
 | [routers](routers/README.md) | Маршруты команд и OAuth |
 | [api](api/README.md) | Яндекс, ТВ, музыка, модели и клиент ПК |
-| [services](services/README.md) | Авторизация, хранилище, агент ПК |
+| [services](services/README.md) | Авторизация, хранилище, агент ПК и фоновая загрузка модели в semantic.py |
 | [utils](utils/README.md) | Транспорт, VPN и настройки |
 | [dashboard](dashboard/README.md) | Веб-панель, микрофон, управление ролями |
 | board_storage.py | USB 115200, HKDF и AES-GCM для настроек, контрольная сверка до и после записи |

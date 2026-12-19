@@ -1,10 +1,13 @@
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import http.client
 import json
 import os
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import threading
+import time
 import unittest
 from unittest.mock import patch, Mock
 
@@ -13,6 +16,7 @@ import server
 import speech_session as speech
 from routers.commands import dispatch
 from schemas.command import parse
+from services.semantic import SemanticSearch
 
 
 def route(text, role="admin", **kwargs):
@@ -152,3 +156,78 @@ class HTTP(unittest.TestCase):
             status, data = self.call("/config")
             self.assertNotIn(b"private-value", data)
             self.assertTrue(json.loads(data)["private_set"]["SPOTIFY_ACCESS_TOKEN"])
+
+    def wait_for_state(self, search, state):
+        deadline = time.monotonic() + 2
+        while search.state != state and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(search.state, state)
+
+    def test_cold_search_does_not_block_exact_commands_or_replay(self):
+        release = threading.Event()
+        started = threading.Event()
+
+        def loader(source):
+            started.set()
+            if not release.wait(8):
+                raise TimeoutError
+            return Mock()
+
+        with (patch.object(server, "SEMANTIC", SemanticSearch()) as search,
+              patch("services.semantic.load_encoder", side_effect=loader) as load,
+              patch.object(server, "remember_command") as remember):
+            try:
+                with ThreadPoolExecutor(max_workers=6) as pool:
+                    requests = [pool.submit(self.call, "/run", {"text": "Джарвис провкрка связи"})
+                                for _ in range(6)]
+                    self.assertTrue(started.wait(2))
+                    for request in requests:
+                        status, body = request.result(timeout=3)
+                        self.assertEqual(status, 503)
+                        self.assertFalse(json.loads(body)["executed"])
+                        self.assertEqual(json.loads(body)["semantic_state"], "loading")
+                self.assertEqual(json.loads(self.call("/profile")[1])["semantic_state"], "loading")
+                self.assertEqual(load.call_count, 1)
+                remember.assert_not_called()
+                status, body = self.call("/run", {"text": "Джарвис, проверка связи"})
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body)["message"], "Связь работает.")
+            finally:
+                release.set()
+            self.wait_for_state(search, "ready")
+            remember.assert_called_once_with("проверка связи")
+
+    def test_failed_search_has_cooldown_and_recovery(self):
+        with (patch.object(server, "SEMANTIC", SemanticSearch()) as search,
+              patch("services.semantic.load_encoder", side_effect=[OSError("private-path"), Mock()]) as load):
+            search.start()
+            self.wait_for_state(search, "error")
+            status, body = self.call("/run", {"text": "Джарвис провкрка связи"})
+            self.assertEqual(status, 503)
+            self.assertEqual(json.loads(body)["semantic_state"], "error")
+            self.assertNotIn(b"private-path", body)
+            self.assertEqual(load.call_count, 1)
+            self.assertTrue(json.loads(self.call("/run", {"text": "Джарвис проверь связь"})[1])["ok"])
+            with patch("services.semantic.time") as clock:
+                clock.monotonic.return_value = time.monotonic() + 61
+                search.start()
+            self.wait_for_state(search, "ready")
+            self.assertEqual(load.call_count, 2)
+
+    def test_local_preload_survives_unrelated_settings(self):
+        with (TemporaryDirectory() as path, TemporaryDirectory() as other,
+              patch.dict(os.environ, {"SMARTBOARD_E5_MODEL": ""}),
+              patch.object(server, "SEMANTIC", SemanticSearch()),
+              patch.object(server, "save_config"),
+              patch("services.semantic.load_encoder") as load):
+            server.configure_search({"environment": {"SMARTBOARD_E5_MODEL": path}})
+            self.wait_for_state(server.SEMANTIC, "ready")
+            first = server.SEMANTIC
+            status, _ = self.call("/settings", {"SMARTBOARD_E5_MODEL": path, "OPENAI_MODEL": "test"})
+            self.assertEqual(status, 200)
+            self.assertIs(first, server.SEMANTIC)
+            load.assert_called_once_with(path)
+            self.call("/settings", {"SMARTBOARD_E5_MODEL": other})
+            self.assertIsNot(first, server.SEMANTIC)
+            self.wait_for_state(server.SEMANTIC, "ready")
+            self.assertEqual(load.call_count, 2)

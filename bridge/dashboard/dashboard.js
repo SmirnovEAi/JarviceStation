@@ -46,8 +46,27 @@ async function request(path, data, extra = {}) {
     body:data instanceof Blob ? data : JSON.stringify(data)});
   const response = await fetch(path, options);
   const result = await response.json();
+  if (result.semantic_state) showSearchState(result.semantic_state);
   if (!response.ok) throw Error(result.message || "Ошибка " + response.status);
   return result;
+}
+
+let searchTimer;
+function showSearchState(state) {
+  clearTimeout(searchTimer);
+  const note = byId("search-state");
+  note.hidden = state === "idle" || (state === "ready" && note.hidden);
+  if (state === "loading") {
+    note.textContent = "Загружаю поиск по смыслу. Точные команды уже работают.";
+    // Refresh only readiness. Never replay a command, especially after a delay.
+    searchTimer = setTimeout(() => request("/profile").catch(() => {
+      note.textContent = "Не удалось проверить готовность поиска. Обновите страницу.";
+    }), 2000);
+  } else if (state === "error") {
+    note.textContent = "Поиск по смыслу недоступен. Точные команды работают.";
+  } else {
+    note.textContent = "Поиск по смыслу готов.";
+  }
 }
 
 function output(result) {
@@ -472,7 +491,20 @@ document.querySelectorAll("[data-prefix]").forEach(button => {
     input.focus();
   };
 });
-byId("run").onsubmit = event => { event.preventDefault(); show("/run",{text:byId("command").value}); };
+byId("run").onsubmit = async event => {
+  event.preventDefault();
+  const submit = byId("submit-command");
+  if (submit.disabled) return;
+  submit.disabled = true;
+  submit.textContent = "Выполняю…";
+  output({message:"Жду ответ сервера…"});
+  try {
+    await show("/run", {text:byId("command").value});
+  } finally {
+    submit.disabled = false;
+    submit.textContent = "Выполнить";
+  }
+};
 byId("home").onclick = () => openArea();
 byId("settings").onclick = async () => {
   try { config = await request("/config"); settingsPage(); }

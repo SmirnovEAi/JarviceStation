@@ -23,7 +23,8 @@ button.card:hover{border-color:var(--accent)}.card strong{display:block;font-siz
 <body><main>
 <header><h1 id="title">Ассистент</h1><nav class="row"><button id="home" class="alt">Сферы</button><button id="settings" class="alt" hidden>Настройки</button></nav></header>
 <section class="surface" aria-label="Команда">
-<form id="run" class="row"><textarea rows="2" id="command" aria-label="Текст команды" placeholder="Джарвис, включи песню…" maxlength="4096" required></textarea><button>Выполнить</button></form>
+<form id="run" class="row"><textarea rows="2" id="command" aria-label="Текст команды" placeholder="Джарвис, включи песню…" maxlength="4096" required></textarea><button id="submit-command">Выполнить</button></form>
+<small id="search-state" role="status" hidden></small>
 <div class="row" style="margin-top:10px">
 <button class="alt" type="button" data-prefix="Джарвис, ">Джарвис · управление</button>
 <button class="alt" type="button" data-prefix="ДжарвисGPT ">ДжарвисGPT · вопрос</button>

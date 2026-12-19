@@ -24,6 +24,7 @@ from routers import oauth
 from routers.commands import dispatch
 from schemas.command import MAX_BODY
 from services.accounts import password_digest, update_accounts
+from services.semantic import DEFAULT_MODEL, ModelUnavailable, SemanticSearch
 from schemas.settings import new_settings
 from utils.config import setting_value, PUBLIC_ENV, PRIVATE_ENV
 from utils.http import OPENER
@@ -39,6 +40,7 @@ DASHBOARD = Path(__file__).with_name('dashboard')
 MUSIC_LOCK = threading.Lock()
 MUSIC_QUEUE = []
 CONFIG_LOCK = threading.RLock()
+SEMANTIC = SemanticSearch()
 BOARD_STORAGE = None
 CHAT = None
 BOARD_CONFIG = None
@@ -180,35 +182,16 @@ def exchange_code(settings, code):
     save_config(settings | {"access_token": token})
 
 
-@lru_cache(maxsize=1)
-def encoder():
-    from sentence_transformers import SentenceTransformer
-    return SentenceTransformer(setting_value(read_config(), "SMARTBOARD_E5_MODEL", "intfloat/multilingual-e5-small"),
-                               device="cpu")
-
-
-@lru_cache(maxsize=8)
-def phrase_vectors(phrases):
-    return encoder().encode(["query: " + phrase for phrase in phrases], normalize_embeddings=True)
-
-
-def match(text, actions):
-    candidates = [(index, p) for index, action in enumerate(actions) for p in action["phrases"]]
-    if not candidates:
-        return None, 0.0
-    for index, phrase in candidates:
-        if text.casefold() == phrase.casefold():
-            return index, 100.0
-    vector = encoder().encode(["query: " + text], normalize_embeddings=True)[0]
-    vectors = phrase_vectors(tuple(p for _, p in candidates))
-    raw = vectors @ vector
-    scores = {}
-    for (index, _), score in zip(candidates, raw):
-        scores[index] = max(scores.get(index, -1), float(score))
-    ranked = sorted(scores.items(), key=lambda pair: pair[1], reverse=True)
-    index, best = ranked[0]
-    ambiguous = len(ranked) > 1 and best - ranked[1][1] < 0.02
-    return (None if ambiguous else index), max(0.0, min(100.0, best * 100))
+def configure_search(settings):
+    global SEMANTIC
+    local = CONFIG.parent.parent / ".jarvice" / "e5"
+    default = str(local) if (local / "model.safetensors").is_file() else DEFAULT_MODEL
+    source = setting_value(settings, "SMARTBOARD_E5_MODEL", default)
+    if source != SEMANTIC.source:
+        SEMANTIC = SemanticSearch(source)
+    # A fresh install should not download hundreds of MB for exact-only use.
+    if os.path.isdir(source):
+        SEMANTIC.start()
 
 
 @lru_cache(maxsize=1)
@@ -417,6 +400,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             self.handle_request()
+        except ModelUnavailable as exc:
+            self.respond(503, {"ok": False, "executed": False, "semantic_state": exc.state, "message": str(exc)})
         except StorageError as exc:
             self.respond(503, {"ok": False, "message": str(exc)})
         except HTTPError as exc:
@@ -444,6 +429,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "GET" and self.path == "/profile" and self.role != "board":
             settings = read_config()
             self.respond(200, {"role": self.role, "assistant_name": settings["assistant_name"],
+                               "semantic_state": SEMANTIC.state,
                                "voice_mode": settings["voice_mode"],
                                "speaker_mode": settings["speaker_mode"],
                                "storage": "usb" if BOARD_STORAGE is not None else "computer"})
@@ -533,11 +519,11 @@ class Handler(BaseHTTPRequestHandler):
                             or any(char in value for char in "\r\n\0")):
                         raise ValueError("Неверное или недоступное для изменения значение.")
                     environment[name] = value.strip()
-                save_config(current | {"environment": environment})
-            encoder.cache_clear()
-            phrase_vectors.cache_clear()
+                updated = current | {"environment": environment}
+                save_config(updated)
+                configure_search(updated)
             speech_model.cache_clear()
-            self.respond(200, public_settings(read_config(), admin=True))
+            self.respond(200, public_settings(read_config(), admin=True) | {"semantic_state": SEMANTIC.state})
         elif self.path == "/tone":
             self.respond(200, PLAYER.tone())
         elif self.path == "/stop":
@@ -554,7 +540,7 @@ class Handler(BaseHTTPRequestHandler):
             self.run_text(data.get("text"), settings, voice=self.role != "board")
 
     def run_text(self, text, settings, voice=False, confirmed=False):
-        result = dispatch(text, settings, self.role, match=match, execute=execute,
+        result = dispatch(text, settings, self.role, match=SEMANTIC.match, execute=execute,
                           remember=remember_command, chat=CHAT, board=BOARD_STORAGE, bare=not voice and self.role == "board")
         self.respond(200, result | {"executed": confirmed})
 
@@ -633,6 +619,7 @@ def main():
         parser.error("--tls-cert and --tls-key are required together")
     server = listener(args.port)
     tls = None
+    configure_search(read_config())
     if args.tls_cert:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(args.tls_cert, args.tls_key)
