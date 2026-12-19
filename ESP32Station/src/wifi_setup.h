@@ -1,10 +1,11 @@
 #pragma once
+#include <esp_wifi.h>
 namespace wifiSetup {
 String nextSsid,nextPass,notice;
 uint32_t until=0;
 bool radio=false,scanning=false;
 bool resumeAuto=false;
-uint32_t scheduled=0;
+uint32_t scheduled=0,scanStarted=0;
 unsigned retries=0;
 String names[20]; int count=0;
 void connectStored() {
@@ -53,7 +54,9 @@ String scan() {
 }
 void tick() {
   if(scanning && scheduled && int32_t(millis()-scheduled)>=0){
-    if(WiFi.scanNetworks(true,false,false,350)==WIFI_SCAN_RUNNING)scheduled=0;
+    if(WiFi.scanNetworks(true,false,false,180)==WIFI_SCAN_RUNNING){
+      scheduled=0;scanStarted=millis();
+    }
     else if(++retries<4){
       if(WiFi.status()!=WL_CONNECTED){
         WiFi.setAutoReconnect(false);
@@ -66,6 +69,12 @@ void tick() {
     }
   }
   if(scanning && !scheduled) {
+    // In AP+STA mode the radio must return to its home channel between scans.
+    // Arduino's per-channel timeout can expire before the IDF scan-done event.
+    if(!(WiFi.getStatusBits()&WIFI_SCAN_DONE_BIT)){
+      if(millis()-scanStarted<16000)return;
+      esp_wifi_scan_stop();
+    }
     int n=WiFi.scanComplete();
     if(n!=WIFI_SCAN_RUNNING) {
       for(int i=0;i<n && count<20;i++){

@@ -28,7 +28,10 @@ class Cable(unittest.TestCase):
         serial = storage.return_value
         serial.port.port = "one"
         serial.request.side_effect = [b"DATA", panel.StorageError("test"), b"DATA"]
-        self.assertEqual(link.request(b"STATION", b"status"), b"DATA")
+        serial.port.dtr = serial.port.rts = False
+        with patch.object(panel.sys, "platform", "darwin"):
+            self.assertEqual(link.request(b"STATION", b"status"), b"DATA")
+        self.assertTrue(serial.port.dtr and serial.port.rts)
         with self.assertRaises(panel.StorageError):
             link.request(b"STATION", b"wifi")
         serial.close.assert_called_once()

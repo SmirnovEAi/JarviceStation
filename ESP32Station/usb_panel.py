@@ -69,6 +69,10 @@ class UsbLink:
                     self.close()
                 if not self.board:
                     self.board = BoardStorage(path, self.key)
+                    if self.device and sys.platform == "darwin":
+                        # macOS opens USB Serial/JTAG with both lines asserted.
+                        # Deasserting them in sequence can reset a running C3.
+                        self.board.port.dtr = self.board.port.rts = True
                 return self.board.request(operation, payload)
             except (StorageError, OSError):
                 self.close()
