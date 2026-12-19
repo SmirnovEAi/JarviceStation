@@ -25,6 +25,7 @@ from routers.commands import dispatch
 from schemas.command import MAX_BODY
 from services.accounts import password_digest, update_accounts
 from services.semantic import DEFAULT_MODEL, ModelUnavailable, SemanticSearch
+from services.speech import SpeechOutput
 from schemas.settings import new_settings
 from utils.config import setting_value, PUBLIC_ENV, PRIVATE_ENV
 from utils.http import OPENER
@@ -45,6 +46,7 @@ BOARD_STORAGE = None
 CHAT = None
 BOARD_CONFIG = None
 PLAYER = AudioPlayer()
+SPEECH = SpeechOutput()
 MEDIA = Path(__file__).with_name("media")
 DEFAULT = {
     "threshold": 82, "assistant_name": "Джарвис", "voice_mode": "click", "speaker_mode": "verified",
@@ -420,6 +422,13 @@ class Handler(BaseHTTPRequestHandler):
             self.log_error("Operation failed: %s", type(exc).__name__)
             self.respond(500, {"ok": False, "message": "Ошибка локального сервиса. Проверьте модели и журнал."})
 
+    def suppress_echo(self):
+        if not SPEECH.status()["speaking"]:
+            return False
+        self.respond(200, {"ok": False, "executed": False, "speaking": True,
+                           "message": "ДжарвисGPT озвучивает ответ."})
+        return True
+
     def handle_request(self):
         if oauth.handle(self, CHAT):
             return
@@ -434,6 +443,9 @@ class Handler(BaseHTTPRequestHandler):
                                "speaker_mode": settings["speaker_mode"],
                                "storage": "usb" if BOARD_STORAGE is not None else "computer"})
             return
+        if self.command == "GET" and self.path == "/speech":
+            self.respond(200, SPEECH.status())
+            return
         if self.path == "/voice-stream":
             if self.role == "board" or self.command != "POST":
                 raise ValueError("Для микрофона откройте защищённую веб-панель.")
@@ -444,6 +456,8 @@ class Handler(BaseHTTPRequestHandler):
             pcm = self.rfile.read(size)
             if len(pcm) != size:
                 raise ValueError("Неполные данные микрофона.")
+            if self.suppress_echo():
+                return
             settings = read_config()
 
             def immediate(text):
@@ -464,7 +478,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "GET" and self.path == "/config":
             self.respond(200, public_settings(settings, admin=self.role == "admin"))
             return
-        if self.command != "POST" or self.path not in ("/config", "/oauth", "/run", "/voice", "/tone", "/stop", "/settings", "/accounts", "/preferences"):
+        if self.command != "POST" or self.path not in ("/config", "/oauth", "/run", "/voice", "/tone", "/stop", "/speech/stop", "/settings", "/accounts", "/preferences"):
             self.respond(404, {"ok": False, "message": "Нет такого метода."})
             return
         size = int(self.headers.get("Content-Length", 0))
@@ -476,6 +490,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/voice":
             if len(raw) % 2:
                 raise ValueError("Получен неполный сэмпл PCM.")
+            if self.suppress_echo():
+                return
             self.run_text(transcribe(raw), settings, voice=True)
             return
         if BOARD_STORAGE is not None and self.role == "board" and self.path in ("/config", "/oauth", "/preferences"):
@@ -527,7 +543,11 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/tone":
             self.respond(200, PLAYER.tone())
         elif self.path == "/stop":
+            SPEECH.stop()
             self.respond(200, execute({"kind": "stop"}, settings))
+        elif self.path == "/speech/stop":
+            SPEECH.stop()
+            self.respond(200, {"ok": True, "message": "Озвучка остановлена."})
         elif self.path == "/config":
             with CONFIG_LOCK:
                 updated = new_settings(data, read_config(), media_file=media_file, checked_url=checked_url)
@@ -540,7 +560,7 @@ class Handler(BaseHTTPRequestHandler):
             self.run_text(data.get("text"), settings, voice=self.role != "board")
 
     def run_text(self, text, settings, voice=False, confirmed=False):
-        result = dispatch(text, settings, self.role, match=SEMANTIC.match, execute=execute,
+        result = dispatch(text, settings, self.role, match=SEMANTIC.match, execute=execute, speak=SPEECH.speak,
                           remember=remember_command, chat=CHAT, board=BOARD_STORAGE, bare=not voice and self.role == "board")
         self.respond(200, result | {"executed": confirmed})
 
@@ -637,6 +657,7 @@ def main():
             tls.shutdown()
             tls.server_close()
         server.server_close()
+        SPEECH.stop()
         PLAYER.stop()
         if BOARD_STORAGE is not None:
             BOARD_STORAGE.close()

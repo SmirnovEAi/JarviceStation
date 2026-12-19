@@ -5,3 +5,5 @@
 **oauth.py** обрабатывает POST /auth/start, GET /auth/callback и POST /auth/disconnect на HTTP loopback администратора. POST требует X-SmartBoard со значением 1. Время ожидания входа 5 минут. Повторный запуск заменяет предыдущую попытку. Журнал запросов не содержит query string.
 
 В server.py остались GET /profile, /config, /playback и POST /run, /voice, /voice-stream, /tone, /stop, /config, /oauth (Яндекс), /accounts, /preferences и /settings. Для /run тело имеет вид `{"text":"Джарвис, проверка связи"}`. JSON содержит ok, message и при наличии action, score или link. У микрофона есть признак executed. Ключ платы X-Board-Key не открывает настройки администратора и авторизацию ChatGPT.
+
+Только успешный маршрут GPT запускает озвучку. Поле `speaking` сообщает о воспроизведении, а `speech_error` объясняет ошибку. `GET /speech` возвращает состояние без текста ответа. `POST /speech/stop` с пустым объектом JSON останавливает голос на Mac. Во время воспроизведения запросы микрофона получают `executed: false`.

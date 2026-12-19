@@ -109,18 +109,24 @@ class HTTP(unittest.TestCase):
         config = patch.object(server, "read_config", return_value=server.DEFAULT)
         config.start()
         self.addCleanup(config.stop)
+        speech_output = patch.object(server, "SPEECH")
+        self.speaker = speech_output.start()
+        self.addCleanup(speech_output.stop)
+        self.speaker.speak.return_value = {"speaking": True}
+        self.speaker.status.return_value = {"speaking": False, "speech_error": ""}
 
-    def call(self, path, body=None, auth=b"admin:fake", csrf=True, board=False):
+    def call(self, path, body=None, auth=b"admin:fake", csrf=True, board=False, extra=None):
         conn = http.client.HTTPConnection(*self.httpd.server_address, timeout=4)
         headers = {"Authorization": "Basic " + base64.b64encode(auth).decode()}
         if csrf:
             headers["X-SmartBoard"] = "1"
         if board:
             headers["X-Board-Key"] = "BOARD"
+        headers.update(extra or {})
         conn.request(
             "GET" if body is None else "POST",
             path,
-            None if body is None else json.dumps(body, ensure_ascii=False).encode(),
+            body if body is None or isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode(),
             headers,
         )
         res = conn.getresponse()
@@ -146,8 +152,45 @@ class HTTP(unittest.TestCase):
             self.assertEqual(json.loads(data)["message"], "ответ")
             self.assertNotIn(prompt.encode(), data)
             self.assertEqual(chat.reply.call_args.args[0], prompt)
+            self.speaker.speak.assert_called_once_with("ответ")
+            self.assertTrue(json.loads(data)["speaking"])
         status, data = self.call("/run", {"text": "джарвис проверка связи"})
         self.assertTrue(json.loads(data)["ok"])
+        self.speaker.speak.assert_called_once_with("ответ")
+
+    def test_gpt_speaks_only_successful_answers(self):
+        with patch.object(server, "CHAT") as chat:
+            chat.reply.return_value = {"ok": False, "message": "ошибка"}
+            self.call("/run", {"text": "ДжарвисGPT тест"})
+            self.speaker.speak.assert_not_called()
+            chat.reply.return_value = {"ok": True, "message": "ответ"}
+            self.speaker.speak.return_value = {"speaking": False, "speech_error": "нет голоса"}
+            status, data = self.call("/run", {"text": "ДжарвисGPT тест"})
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(data)["message"], "ответ")
+            self.assertEqual(json.loads(data)["speech_error"], "нет голоса")
+
+    def test_gpt_voice_suppresses_echo_and_can_stop(self):
+        headers = {"X-Voice-Session": "a" * 36, "X-Voice-Final": "1"}
+        with (patch.object(server, "CHAT") as chat, patch.object(server, "microphone_command") as recognize,
+              patch.object(server, "PLAYER") as music):
+            chat.reply.return_value = {"ok": True, "message": "готово"}
+            recognize.return_value = (parse("Джарвис джи пи ти привет"), "")
+            _, data = self.call("/voice-stream", b"xx", extra=headers)
+            self.assertTrue(json.loads(data)["executed"])
+            self.speaker.speak.assert_called_once_with("готово")
+            self.speaker.status.return_value = {"speaking": True}
+            self.assertTrue(json.loads(self.call("/speech")[1])["speaking"])
+            _, data = self.call("/voice-stream", b"xx", extra=headers)
+            self.assertFalse(json.loads(data)["executed"])
+            self.assertFalse(json.loads(self.call("/voice", b"xx", board=True)[1])["executed"])
+            self.assertEqual(recognize.call_count, 1)
+            self.assertEqual(chat.reply.call_count, 1)
+            self.assertEqual(self.call("/speech/stop", {}, csrf=False)[0], 403)
+            self.speaker.stop.assert_not_called()
+            self.assertEqual(self.call("/speech/stop", {})[0], 200)
+            self.speaker.stop.assert_called_once()
+            music.stop.assert_not_called()
 
     def test_browser(self):
         self.assertIn(b"dashboard.js", self.call("/")[1])

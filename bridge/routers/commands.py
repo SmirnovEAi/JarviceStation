@@ -57,7 +57,7 @@ def builtin(text, settings, role, board):
     return None
 
 
-def dispatch(text, settings, role, *, match, execute, chat=None, board=None, remember=None, bare=False):
+def dispatch(text, settings, role, *, match, execute, chat=None, board=None, remember=None, bare=False, speak=None):
     parsed = text if isinstance(text, Command) else parse(text, settings["assistant_name"], bare=bare)
     if not parsed:
         return {"ok": False, "message": "Начните с «Джарвис», «ДжарвисGPT» или «ДжарвисCode»."}
@@ -69,6 +69,8 @@ def dispatch(text, settings, role, *, match, execute, chat=None, board=None, rem
             result = chat.reply(tail, setting_value(settings, "OPENAI_MODEL"))
         else:
             result = agent_reply("openai", tail, settings)
+        if speak and result.get("ok") and result.get("message"):
+            result = result | speak(result["message"])
         return result | {"action": "ДжарвисGPT"}
     if parsed.route == "code":
         require_pc(role)

@@ -48,6 +48,8 @@ async function request(path, data, extra = {}) {
   const result = await response.json();
   if (result.semantic_state) showSearchState(result.semantic_state);
   if (!response.ok) throw Error(result.message || "Ошибка " + response.status);
+  if (result.speaking && !reading) monitorSpeech();
+  if (result.speech_error) speechStatus.textContent = result.speech_error;
   return result;
 }
 
@@ -357,6 +359,39 @@ function showSpeakerMode(value) {
 
 let capture = null, opening = null;
 const mic = byId("mic"), mode = byId("voice-mode");
+const stopSpeech = byId("stop-speech"), speechStatus = byId("speech-status");
+let reading = false;
+
+async function monitorSpeech() {
+  reading = true;
+  stopSpeech.hidden = false;
+  speechStatus.textContent = "ДжарвисGPT говорит. Голосовой ввод на паузе.";
+  if (capture) {
+    // Discard unfinished and queued microphone chunks before listening again.
+    capture.ignoreBefore = ++capture.generation;
+    capture.pieces = []; capture.head = []; capture.voiced = false;
+    capture.silence = 0; capture.sentAt = 0;
+  }
+  try {
+    let state;
+    do {
+      await new Promise(resolve => setTimeout(resolve, 450));
+      state = await request("/speech");
+    } while (state.speaking);
+    speechStatus.textContent = state.speech_error || "";
+    if (capture) status.textContent = capture.mode === "always" ? "Жду имя ассистента." : "Микрофон включён.";
+  } catch {
+    speechStatus.textContent = "Не удалось проверить состояние озвучки.";
+  } finally {
+    reading = false;
+    stopSpeech.hidden = true;
+  }
+}
+
+stopSpeech.onclick = async () => {
+  try { await request("/speech/stop", {}); }
+  catch (error) { speechStatus.textContent = error.message; }
+};
 
 async function startCapture(activeMode) {
   if (capture || opening) return;
@@ -365,7 +400,7 @@ async function startCapture(activeMode) {
     return;
   }
   const state = {mode:activeMode, id:crypto.randomUUID(), pieces:[], head:[], voiced:false, silence:0,
-    sentAt:0, serial:Promise.resolve(), generation:0, stopped:false, inFlight:false};
+    sentAt:0, serial:Promise.resolve(), generation:0, ignoreBefore:0, stopped:false, inFlight:false};
   opening = state;
   try {
     state.stream = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1, echoCancellation:true,
@@ -399,7 +434,7 @@ function submitAudio(state, final) {
   }
   state.inFlight = true;
   state.serial = state.serial.then(async () => {
-    if (state.completed === generation) return;
+    if (reading || generation < state.ignoreBefore || state.completed === generation) return;
     const result = await request("/voice-stream", blob, {"X-Voice-Session":state.id,"X-Voice-Final":final ? "1" : "0"});
     if (result.executed) {
       state.completed = generation;
@@ -416,7 +451,7 @@ function submitAudio(state, final) {
 }
 
 function receive(state, samples) {
-  if (state.stopped) return;
+  if (state.stopped || reading) return;
   const rms = Math.sqrt(samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length);
   const audible = rms > 380;
   if (!state.voiced && !audible) {

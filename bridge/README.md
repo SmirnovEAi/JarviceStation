@@ -39,6 +39,7 @@ export SMARTBOARD_ADMIN_PASSWORD
 | [dashboard](dashboard/README.md) | Веб-панель, микрофон, управление ролями |
 | board_storage.py | USB 115200, HKDF и AES-GCM для настроек, контрольная сверка до и после записи |
 | commands.py | Точное совпадение, аргумент после фразы и разрешение неоднозначностей |
+| [services/speech.py](services/README.md#озвучка-ответов-gpt) | Русская речь через macOS, остановка и пауза ввода на время ответа |
 | speech_session.py | Vosk, сравнение голосов, срок обращения 12 секунд между репликами |
 | voice.py | Короткий WAV либо микрофон компьютера, POST /voice с ключом платы |
 | player.py | Один процесс ffplay, локальный звук, тон, статус и остановка |
